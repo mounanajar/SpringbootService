@@ -331,7 +331,7 @@ public class LibraryController {
     }
 
     private TeacherDocument newDocument(UserAccount user, String title, String type, String language, String content) {
-        if (!List.of("lesson", "activity", "assessment", "report", "notes").contains(type)) {
+        if (!List.of("explanation", "lesson", "activity", "assessment", "report", "notes").contains(type)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Invalid document type");
         }
         if (!List.of("ar", "fr", "en").contains(language)) {

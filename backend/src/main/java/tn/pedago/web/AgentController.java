@@ -38,9 +38,11 @@ import tn.pedago.repository.CurriculumSourceRepository;
 import tn.pedago.repository.TeacherDocumentRepository;
 import tn.pedago.repository.UsageLedgerRepository;
 import tn.pedago.service.CurrentUserService;
+import tn.pedago.service.OpenAiDraftService;
 import tn.pedago.service.RateLimitService;
 import tn.pedago.service.ReferralQualificationService;
 import tn.pedago.web.ApiDtos.AgentDraftRequest;
+import tn.pedago.web.ApiDtos.AgentRefineRequest;
 import tn.pedago.web.ApiDtos.AssessmentDraft;
 import tn.pedago.web.ApiDtos.DocumentResponse;
 import tn.pedago.web.ApiDtos.Question;
@@ -58,12 +60,13 @@ public class AgentController {
     private final RateLimitService rateLimits;
     private final CurriculumSourceRepository curriculumSources;
     private final ReferralQualificationService referralQualification;
+    private final OpenAiDraftService aiDraftService;
 
     public AgentController(
             CurrentUserService currentUser, SubscriptionRepository subscriptions,
             TeacherDocumentRepository documents, UsageLedgerRepository ledger, ObjectMapper objectMapper,
             RateLimitService rateLimits, CurriculumSourceRepository curriculumSources,
-            ReferralQualificationService referralQualification) {
+            ReferralQualificationService referralQualification, OpenAiDraftService aiDraftService) {
         this.currentUser = currentUser;
         this.subscriptions = subscriptions;
         this.documents = documents;
@@ -72,6 +75,7 @@ public class AgentController {
         this.rateLimits = rateLimits;
         this.curriculumSources = curriculumSources;
         this.referralQualification = referralQualification;
+        this.aiDraftService = aiDraftService;
     }
 
     private List<Map<String, Object>> findCitations(AgentDraftRequest request, UserAccount user) {
@@ -146,14 +150,9 @@ public class AgentController {
         }
 
         String type = request.task();
-        String content = draftContent(request);
         List<Map<String, Object>> citations = "assessment".equals(request.task())
                 ? findCitations(request, user) : List.of();
-        if ("assessment".equals(request.task()) && !citations.isEmpty()) {
-            content += "\n\n## Sources de référence\n" + citations.stream()
-                    .map(item -> "- " + item.get("title") + " (confiance " + item.get("confidence") + ")")
-                    .collect(java.util.stream.Collectors.joining("\n"));
-        }
+        String content = aiDraftService.generate(request, user, citations);
         if (!"none".equals(request.examTrack())) content += "\n\n> " + CONCOURS_WARNING;
         TeacherDocument document = new TeacherDocument();
         document.id = UUID.randomUUID();
@@ -167,12 +166,82 @@ public class AgentController {
         document.original = true;
         document.requestKey = request.idempotencyKey();
         document.requestHash = hash;
-        document.generationMode = "local_template";
+        document.generationMode = "openai";
         document.createdAt = Instant.now();
         documents.save(document);
         spendCredit(subscription, user.id, 1, "agent draft: " + type, "agent-" + request.idempotencyKey(), true);
         referralQualification.qualifyIfEligible(user);
         return draftResponse(document, request.examTrack(), citations);
+    }
+
+    @PostMapping("/refine")
+    @Transactional
+    public Map<String, Object> refine(
+            @Valid @RequestBody AgentRefineRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String header,
+            HttpServletRequest servletRequest,
+            Authentication authentication) {
+        UserAccount user = currentUser.require(authentication);
+        enforceLimit(servletRequest, "agent-refine", 20, 3600);
+        checkIdempotencyHeader(header, request.idempotencyKey());
+        TeacherDocument original = documents.findByIdAndTenantId(request.documentId(), user.tenantId)
+                .filter(document -> document.ownerUserId.equals(user.id) && document.original)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Document not found"));
+        String hash = fingerprint(request);
+        TeacherDocument previous = documents.findByOwnerUserIdAndRequestKey(user.id, request.idempotencyKey())
+                .orElse(null);
+        if (previous != null) {
+            if (!hash.equals(previous.requestHash) || !original.id.equals(previous.parentId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different request");
+            }
+            return refinementResponse(previous);
+        }
+
+        Subscription subscription = subscriptions.lockByUserId(user.id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subscription not found"));
+        previous = documents.findByOwnerUserIdAndRequestKey(user.id, request.idempotencyKey()).orElse(null);
+        if (previous != null) {
+            if (!hash.equals(previous.requestHash) || !original.id.equals(previous.parentId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different request");
+            }
+            return refinementResponse(previous);
+        }
+        ensureCanGenerate(subscription);
+        if (subscription.creditsRemaining < 1) {
+            throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "Insufficient credits");
+        }
+
+        String refinedContent = aiDraftService.refine(
+                original.title, request.currentContent(), request.instruction(), request.language(), user);
+        int nextVersion = documents.findByTenantIdAndParentIdOrderByVersion(user.tenantId, original.id).stream()
+                .mapToInt(document -> document.version).max().orElse(1) + 1;
+        TeacherDocument version = new TeacherDocument();
+        version.id = UUID.randomUUID();
+        version.tenantId = user.tenantId;
+        version.ownerUserId = user.id;
+        version.parentId = original.id;
+        version.title = original.title;
+        version.documentType = original.documentType;
+        version.language = request.language();
+        version.content = refinedContent;
+        version.version = nextVersion;
+        version.original = false;
+        version.changeReason = request.instruction();
+        version.requestKey = request.idempotencyKey();
+        version.requestHash = hash;
+        version.generationMode = "openai";
+        version.createdAt = Instant.now();
+        documents.save(version);
+        spendCredit(subscription, user.id, 1, "AI draft refinement",
+                "ai-refine-" + hash, true);
+        referralQualification.qualifyIfEligible(user);
+        return refinementResponse(version);
+    }
+
+    private Map<String, Object> refinementResponse(TeacherDocument version) {
+        return Map.of(
+                "document", DocumentResponse.from(version),
+                "content", version.content);
     }
 
     @PostMapping("/assessment/validate")
@@ -289,63 +358,6 @@ public class AgentController {
         result.put("concours_warning", "none".equals(examTrack) ? null : CONCOURS_WARNING);
         result.put("generation_mode", document.generationMode);
         return result;
-    }
-
-    private String draftContent(AgentDraftRequest request) {
-        if (request.assessmentDraft() != null) {
-            return assessmentContent(request.assessmentDraft().title(), request.assessmentDraft().questions(),
-                    request.assessmentDraft().totalPoints(), request.assessmentDraft().language(), 0);
-        }
-        List<String> objectives = request.objectives() == null || request.objectives().isEmpty()
-                ? List.of(request.topic()) : request.objectives();
-        String language = request.language();
-        String draft = label(language, "مسودة للمراجعة", "Brouillon à réviser", "Draft for teacher review");
-        String minutes = label(language, "دقيقة", "minutes", "minutes");
-        StringBuilder text = new StringBuilder("# ").append(request.topic()).append("\n\n**").append(draft).append("**\n\n");
-        if ("lesson".equals(request.task())) {
-            int preparation = Math.max(1, request.durationMinutes() * 20 / 100);
-            int construction = Math.max(1, request.durationMinutes() * 45 / 100);
-            int practice = Math.max(1, request.durationMinutes() * 25 / 100);
-            int summary = request.durationMinutes() - preparation - construction - practice;
-            text.append("## ").append(label(language, "الأهداف التعليمية", "Objectifs pédagogiques", "Learning objectives"))
-                    .append("\n");
-            objectives.forEach(item -> text.append("- ").append(item).append("\n"));
-            text.append("\n## ").append(label(language, "مراحل التعلّم", "Étapes d’apprentissage", "Learning stages"))
-                    .append("\n1. ").append(label(language, "تمهيد واستحضار المكتسبات السابقة", "Rappel des acquis", "Recall prior learning"))
-                    .append(" — ").append(preparation).append(" ").append(minutes)
-                    .append("\n2. ").append(label(language, "بناء التعلمات حول", "Construction autour de", "Build understanding around"))
-                    .append(" ").append(request.topic()).append(" — ").append(construction).append(" ").append(minutes)
-                    .append("\n3. ").append(label(language, "تطبيق فردي أو جماعي", "Application individuelle ou collective", "Individual or group practice"))
-                    .append(" — ").append(practice).append(" ").append(minutes)
-                    .append("\n4. ").append(label(language, "تقويم تكويني وخلاصة", "Évaluation formative et synthèse", "Formative check and summary"))
-                    .append(" — ").append(summary).append(" ").append(minutes)
-                    .append("\n\n## ").append(label(language, "المدة", "Durée", "Duration"))
-                    .append("\n").append(request.durationMinutes()).append(" ").append(minutes);
-        } else if ("activity".equals(request.task())) {
-            text.append("## ").append(label(language, "دعم", "Soutien", "Support")).append("\n")
-                    .append(request.topic()).append("\n\n## ").append(label(language, "أساسي", "Essentiel", "Core"))
-                    .append("\n").append(String.join(", ", objectives))
-                    .append("\n\n## ").append(label(language, "إثراء", "Enrichissement", "Enrichment"))
-                    .append("\nطبّق ").append(request.topic()).append(" في سياق جديد.")
-                    .append("\n\n## ").append(label(language, "المدة", "Durée", "Duration"))
-                    .append("\n").append(request.durationMinutes()).append(" ").append(minutes);
-        } else if ("assessment".equals(request.task())) {
-            int count = 4;
-            double points = Math.round(request.totalPoints() / count * 100.0) / 100.0;
-            List<Question> questions = new ArrayList<>();
-            for (int i = 0; i < count; i++) {
-                double each = i == count - 1
-                        ? Math.round((request.totalPoints() - points * (count - 1)) * 100.0) / 100.0 : points;
-                questions.add(new Question(request.topic(), each, ""));
-            }
-            return assessmentContent(request.topic(), questions, request.totalPoints(), language, 0);
-        } else {
-            text.append("## ").append(label(language, "ملاحظة تربوية عامة", "Note pédagogique générale", "General pedagogical note"))
-                    .append("\nعنصر ملاحظ: ").append(request.topic())
-                    .append("\nمسار متابعة: ").append(String.join(", ", objectives))
-                    .append("\nلا تضف أسماء التلاميذ أو بياناتهم الشخصية.");
-        }
-        return text.toString();
     }
 
     private String assessmentContent(String title, List<Question> questions, double total, String language, int variant) {

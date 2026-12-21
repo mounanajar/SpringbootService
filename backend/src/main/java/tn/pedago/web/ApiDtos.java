@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -152,7 +153,7 @@ public final class ApiDtos {
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record AgentDraftRequest(
-            @NotBlank @Pattern(regexp = "lesson|activity|assessment|report") String task,
+            @NotBlank @Pattern(regexp = "explanation|lesson|activity|assessment|report") String task,
             @NotBlank @Size(min = 2, max = 240) String topic,
             @Size(max = 12) List<@NotBlank @Size(max = 500) String> objectives,
             @Min(10) @Max(240) int durationMinutes,
@@ -160,6 +161,15 @@ public final class ApiDtos {
             @NotBlank @Pattern(regexp = "none|sixieme_concours|neuvieme_base|bac") String examTrack,
             @Min(1) @Max(1000) double totalPoints,
             @Valid AssessmentDraft assessmentDraft,
+            @NotBlank @Size(min = 8, max = 128) String idempotencyKey
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AgentRefineRequest(
+            @NotNull UUID documentId,
+            @NotBlank @Size(max = 30000) String currentContent,
+            @NotBlank @Size(min = 3, max = 2000) String instruction,
+            @NotBlank @Pattern(regexp = "ar|fr|en") String language,
             @NotBlank @Size(min = 8, max = 128) String idempotencyKey
     ) {}
 }

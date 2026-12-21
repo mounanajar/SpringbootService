@@ -19,8 +19,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockCookie;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tn.pedago.service.OpenAiDraftService;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -28,6 +34,9 @@ import org.springframework.test.web.servlet.MvcResult;
 class ApiFlowTest {
     @Autowired
     private MockMvc mvc;
+
+    @MockitoBean
+    private OpenAiDraftService aiDraftService;
 
     @Test
     void openApiDocumentsErrorPayloadsAndSessionAuthentication() throws Exception {
@@ -60,6 +69,10 @@ class ApiFlowTest {
 
     @Test
     void signupLoginAccountAndDraftAreCompatibleWithExistingFrontend() throws Exception {
+        when(aiDraftService.generate(any(), any(), any()))
+                .thenReturn("# Fractions\n\nAI-generated teaching draft.");
+        when(aiDraftService.refine(anyString(), anyString(), anyString(), anyString(), any()))
+                .thenReturn("# Fractions\n\nAI-revised teaching draft with an example.");
         String email = "teacher-" + UUID.randomUUID() + "@example.tn";
         String signup = """
                 {
@@ -89,7 +102,7 @@ class ApiFlowTest {
         String key = UUID.randomUUID().toString();
         String draft = """
                 {
-                  "task":"lesson",
+                  "task":"explanation",
                   "topic":"Fractions",
                   "objectives":["Compare fractions"],
                   "duration_minutes":50,
@@ -103,8 +116,8 @@ class ApiFlowTest {
                         .cookie(session).header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(draft))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.document.document_type", equalTo("lesson")))
-                .andExpect(jsonPath("$.generation_mode", equalTo("local_template")))
+                .andExpect(jsonPath("$.document.document_type", equalTo("explanation")))
+                .andExpect(jsonPath("$.generation_mode", equalTo("openai")))
                 .andReturn();
         String id = com.jayway.jsonpath.JsonPath.read(first.getResponse().getContentAsString(), "$.document.id");
         MvcResult replay = mvc.perform(post("/api/agent/draft")
@@ -114,9 +127,35 @@ class ApiFlowTest {
                 .andReturn();
         org.junit.jupiter.api.Assertions.assertEquals(id,
                 com.jayway.jsonpath.JsonPath.read(replay.getResponse().getContentAsString(), "$.document.id"));
+
+        String refineKey = UUID.randomUUID().toString();
+        String refine = """
+                {
+                  "document_id":"%s",
+                  "current_content":"# Fractions",
+                  "instruction":"Add a concrete example",
+                  "language":"en",
+                  "idempotency_key":"%s"
+                }
+                """.formatted(id, refineKey);
+        MvcResult refined = mvc.perform(post("/api/agent/refine")
+                        .cookie(session).header("Idempotency-Key", refineKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(refine))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.document.version", equalTo(2)))
+                .andExpect(jsonPath("$.content", equalTo("# Fractions\n\nAI-revised teaching draft with an example.")))
+                .andReturn();
+        String refinedId = com.jayway.jsonpath.JsonPath.read(refined.getResponse().getContentAsString(), "$.document.id");
+        MvcResult refineReplay = mvc.perform(post("/api/agent/refine")
+                        .cookie(session).header("Idempotency-Key", refineKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(refine))
+                .andExpect(status().isOk())
+                .andReturn();
+        org.junit.jupiter.api.Assertions.assertEquals(refinedId,
+                com.jayway.jsonpath.JsonPath.read(refineReplay.getResponse().getContentAsString(), "$.document.id"));
         mvc.perform(get("/api/account").cookie(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.credits_remaining", equalTo(49)));
+                .andExpect(jsonPath("$.credits_remaining", equalTo(48)));
     }
 
     @Test

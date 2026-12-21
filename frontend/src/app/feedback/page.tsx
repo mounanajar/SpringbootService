@@ -2,7 +2,44 @@
 
 import { FormEvent, useState } from "react";
 import { api } from "../../lib/api";
+import { useLanguage, type Language } from "../../lib/language";
+
+const copy: Record<Language, Record<string, string>> = {
+  fr: {
+    intro: "Votre avis compte", title: "Une remarque ou un problème ?",
+    description: "Une adresse e-mail est nécessaire. N'envoyez pas de données personnelles concernant des mineurs. Les visiteurs doivent confirmer leur adresse.",
+    sendFailed: "Impossible d'envoyer votre commentaire.", verificationSent: "Un code de vérification a été envoyé à votre adresse. Saisissez-le pour confirmer votre commentaire.",
+    thanks: "Merci pour votre retour. Il nous aide à améliorer le service.", verified: "Commentaire confirmé. Merci.",
+    email: "Adresse e-mail", displayName: "Nom affiché (facultatif)", category: "Catégorie",
+    suggestion: "Suggestion", problem: "Problème technique", billing: "Abonnement et facturation", other: "Autre",
+    message: "Votre message", messagePlaceholder: "Saisissez au moins 15 caractères…", leaveBlank: "Laissez ce champ vide",
+    submit: "Envoyer en toute sécurité", code: "Code de vérification", verify: "Confirmer l'adresse e-mail",
+  },
+  ar: {
+    intro: "نسمع رأيك", title: "ملاحظة أو مشكلة؟",
+    description: "البريد مطلوب، ولا تُرسل بيانات شخصية تخص القُصّر. رسائل الزوار تحتاج تأكيد البريد.",
+    sendFailed: "تعذّر إرسال الملاحظة.", verificationSent: "أُرسل رمز تحقق إلى بريدك. أدخله لتأكيد الملاحظة.",
+    thanks: "وصلتنا ملاحظتك. شكراً لمساعدتنا على التحسين.", verified: "تم تأكيد الملاحظة. شكراً لك.",
+    email: "البريد الإلكتروني", displayName: "الاسم الظاهر (اختياري)", category: "التصنيف",
+    suggestion: "اقتراح", problem: "مشكلة تقنية", billing: "الاشتراك والفوترة", other: "أخرى",
+    message: "رسالتك", messagePlaceholder: "اكتب 15 حرفاً على الأقل...", leaveBlank: "اترك هذا الحقل فارغاً",
+    submit: "إرسال بأمان", code: "رمز التحقق", verify: "تأكيد البريد",
+  },
+  en: {
+    intro: "We value your feedback", title: "A comment or a problem?",
+    description: "An email address is required. Do not send personal information about minors. Visitors must verify their email.",
+    sendFailed: "Could not send your feedback.", verificationSent: "A verification code was sent to your email. Enter it to confirm your feedback.",
+    thanks: "We received your feedback. Thank you for helping us improve.", verified: "Feedback verified. Thank you.",
+    email: "Email address", displayName: "Display name (optional)", category: "Category",
+    suggestion: "Suggestion", problem: "Technical problem", billing: "Subscription and billing", other: "Other",
+    message: "Your message", messagePlaceholder: "Enter at least 15 characters…", leaveBlank: "Leave this field empty",
+    submit: "Send securely", code: "Verification code", verify: "Verify email",
+  },
+};
+
 export default function FeedbackPage() {
+  const language = useLanguage();
+  const text = copy[language];
   const [feedbackId, setFeedbackId] = useState("");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
@@ -16,12 +53,12 @@ export default function FeedbackPage() {
       body: JSON.stringify(Object.fromEntries(form.entries())),
     });
     const result = await response.json();
-    if (!response.ok) { setMessage(result.detail ?? "تعذّر إرسال الملاحظة."); return; }
+    if (!response.ok) { setMessage(result.detail ?? text.sendFailed); return; }
     if (result.status === "verification_sent") {
       setFeedbackId(result.feedback_id);
-      setMessage("أُرسل رمز تحقق إلى بريدك. أدخله لتأكيد الملاحظة.");
+      setMessage(text.verificationSent);
     } else {
-      setMessage("وصلتنا ملاحظتك. شكراً لمساعدتنا على التحسين.");
+      setMessage(text.thanks);
     }
   }
 
@@ -33,23 +70,23 @@ export default function FeedbackPage() {
       body: JSON.stringify({ feedback_id: feedbackId, code: form.get("code") }),
     });
     const result = await response.json();
-    setMessage(response.ok ? "تم تأكيد الملاحظة. شكراً لك." : result.detail);
+    setMessage(response.ok ? text.verified : result.detail);
     if (response.ok) setFeedbackId("");
   }
 
-  return <main className="page-wrap narrow-page">
-    <section className="page-intro"><p className="eyebrow">نسمع رأيك</p><h1>ملاحظة أو مشكلة؟</h1><p>البريد مطلوب، ولا تُرسل بيانات شخصية تخص القُصّر. رسائل الزوار تحتاج تأكيد البريد.</p></section>
+  return <main className="page-wrap narrow-page" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
+    <section className="page-intro"><p className="eyebrow">{text.intro}</p><h1>{text.title}</h1><p>{text.description}</p></section>
     <section className="card feedback-card">
       {!feedbackId ? <form onSubmit={submit}>
-        <label>البريد الإلكتروني<input type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-        <label>الاسم الظاهر (اختياري)<input name="display_name" maxLength={120} /></label>
-        <label>التصنيف<select name="category"><option value="suggestion">اقتراح</option><option value="problem">مشكلة تقنية</option><option value="billing">الاشتراك والفوترة</option><option value="other">أخرى</option></select></label>
-        <label>رسالتك<textarea name="message" minLength={15} maxLength={5000} rows={7} required placeholder="اكتب 15 حرفاً على الأقل..." /></label>
-        <label className="honeypot" aria-hidden="true">اترك هذا الحقل فارغاً<input name="honeypot" tabIndex={-1} autoComplete="off" /></label>
-        <button className="primary">إرسال بأمان</button>
+        <label>{text.email}<input type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <label>{text.displayName}<input name="display_name" maxLength={120} /></label>
+        <label>{text.category}<select name="category"><option value="suggestion">{text.suggestion}</option><option value="problem">{text.problem}</option><option value="billing">{text.billing}</option><option value="other">{text.other}</option></select></label>
+        <label>{text.message}<textarea name="message" minLength={15} maxLength={5000} rows={7} required placeholder={text.messagePlaceholder} /></label>
+        <label className="honeypot" aria-hidden="true">{text.leaveBlank}<input name="honeypot" tabIndex={-1} autoComplete="off" /></label>
+        <button className="primary">{text.submit}</button>
       </form> : <form onSubmit={verify}>
-        <label>رمز التحقق<input name="code" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required /></label>
-        <button className="primary">تأكيد البريد</button>
+        <label>{text.code}<input name="code" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required /></label>
+        <button className="primary">{text.verify}</button>
       </form>}
       {message && <p className="notice" role="status">{message}</p>}
     </section>

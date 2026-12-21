@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import { useLanguage, type Language } from "../../lib/language";
 const statuses = ["new", "in_review", "resolved", "spam"] as const;
 type FeedbackStatus = typeof statuses[number];
 type FeedbackItem = {
@@ -14,14 +15,73 @@ type FeedbackItem = {
   created_at: string;
 };
 
-const statusLabels: Record<FeedbackStatus, string> = {
-  new: "جديدة",
-  in_review: "قيد المراجعة",
-  resolved: "تم الحل",
-  spam: "غير مرغوب",
+const copy: Record<Language, Record<string, string>> = {
+  fr: {
+    protected: "Administration protégée", title: "Gestion des commentaires",
+    description: "Seuls les messages dont l'adresse e-mail a été vérifiée apparaissent ici. Les droits d'administration sont contrôlés par le serveur.",
+    adminRequired: "Connectez-vous avec un compte administrateur pour accéder à cette page.",
+    loadFailed: "Impossible de charger les commentaires.", connection: "Impossible de joindre le serveur. Réessayez.",
+    updateFailed: "Impossible de mettre à jour le statut.", updated: "Statut mis à jour.",
+    replyFailed: "Impossible d'envoyer la réponse. Vérifiez la configuration e-mail.",
+    replySent: "Réponse envoyée par e-mail.", mailConnection: "Impossible de joindre le serveur ou le service e-mail.",
+    copied: "Adresse e-mail copiée.", copyFailed: "Impossible de copier l'adresse. Vous pouvez la sélectionner et la copier manuellement.",
+    filter: "Filtrer par statut", all: "Tous les statuts", refresh: "Actualiser la liste", loading: "Chargement…",
+    maxMessages: "{count} messages (maximum 200)", list: "Liste des commentaires", noMessages: "Aucun message correspondant.",
+    details: "Détails du message", visitor: "Visiteur", copyEmail: "Copier l'e-mail", status: "Statut",
+    replyByEmail: "Répondre par e-mail", replyPlaceholder: "Saisissez une réponse de 5 000 caractères maximum…",
+    sendReply: "Envoyer la réponse", smtp: "L'envoi nécessite une configuration SMTP valide. N'incluez pas de données personnelles d'élèves dans la réponse.",
+    chooseMessage: "Sélectionnez un message", chooseHint: "Vous pourrez modifier son statut ou répondre à son auteur.",
+    new: "Nouveau", in_review: "En cours d'examen", resolved: "Résolu", spam: "Indésirable",
+    suggestion: "Suggestion", problem: "Problème", billing: "Facturation", other: "Autre",
+  },
+  ar: {
+    protected: "إدارة محمية", title: "إدارة الملاحظات",
+    description: "تظهر هنا الرسائل التي أكملت التحقق من البريد فقط. صلاحيات الإدارة مطبّقة على الخادم.",
+    adminRequired: "تتطلب هذه الصفحة تسجيل الدخول بحساب مدير.",
+    loadFailed: "تعذّر تحميل الملاحظات.", connection: "تعذّر الاتصال بالخادم. حاول مجدداً.",
+    updateFailed: "تعذّر تحديث الحالة.", updated: "تم تحديث الحالة.",
+    replyFailed: "تعذّر إرسال الرد. تحقق من إعدادات البريد.",
+    replySent: "أُرسل الرد إلى البريد الإلكتروني.", mailConnection: "تعذّر الاتصال بالخادم أو بخدمة البريد.",
+    copied: "نُسخ البريد الإلكتروني.", copyFailed: "تعذّر نسخ البريد. يمكنك تحديده ونسخه يدوياً.",
+    filter: "تصفية الحالة", all: "كل الحالات", refresh: "تحديث القائمة", loading: "جارٍ التحميل…",
+    maxMessages: "{count} رسالة كحد أقصى 200", list: "قائمة الملاحظات", noMessages: "لا توجد رسائل مطابقة.",
+    details: "تفاصيل الرسالة", visitor: "زائر", copyEmail: "نسخ البريد", status: "الحالة",
+    replyByEmail: "الرد عبر البريد الإلكتروني", replyPlaceholder: "اكتب رداً لا يتجاوز 5000 حرف…",
+    sendReply: "إرسال الرد", smtp: "يتطلب الإرسال إعداد SMTP صالحاً في الخادم. لا تُضمّن بيانات شخصية عن التلاميذ في الرد.",
+    chooseMessage: "اختر رسالة", chooseHint: "يمكنك تحديث حالتها أو الرد على صاحبها.",
+    new: "جديدة", in_review: "قيد المراجعة", resolved: "تم الحل", spam: "غير مرغوب",
+    suggestion: "اقتراح", problem: "مشكلة", billing: "الفوترة", other: "أخرى",
+  },
+  en: {
+    protected: "Protected administration", title: "Feedback management",
+    description: "Only messages with a verified email address appear here. Administrator permissions are enforced by the server.",
+    adminRequired: "Sign in with an administrator account to access this page.",
+    loadFailed: "Could not load feedback.", connection: "Could not connect to the server. Try again.",
+    updateFailed: "Could not update the status.", updated: "Status updated.",
+    replyFailed: "Could not send the reply. Check the email configuration.",
+    replySent: "Reply sent by email.", mailConnection: "Could not connect to the server or email service.",
+    copied: "Email address copied.", copyFailed: "Could not copy the email. Select and copy it manually.",
+    filter: "Filter by status", all: "All statuses", refresh: "Refresh list", loading: "Loading…",
+    maxMessages: "{count} messages (maximum 200)", list: "Feedback list", noMessages: "No matching messages.",
+    details: "Message details", visitor: "Visitor", copyEmail: "Copy email", status: "Status",
+    replyByEmail: "Reply by email", replyPlaceholder: "Write a reply of up to 5,000 characters…",
+    sendReply: "Send reply", smtp: "Sending requires valid SMTP configuration on the server. Do not include pupils' personal information in replies.",
+    chooseMessage: "Select a message", chooseHint: "You can update its status or reply to its author.",
+    new: "New", in_review: "In review", resolved: "Resolved", spam: "Spam",
+    suggestion: "Suggestion", problem: "Problem", billing: "Billing", other: "Other",
+  },
 };
 
 export default function AdminPage() {
+  const language = useLanguage();
+  const text = copy[language];
+  const statusLabels = {
+    new: text.new,
+    in_review: text.in_review,
+    resolved: text.resolved,
+    spam: text.spam,
+  } satisfies Record<FeedbackStatus, string>;
+  const categoryLabel = (category: string) => text[category] ?? category;
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [filter, setFilter] = useState<FeedbackStatus | "all">("all");
   const [selectedId, setSelectedId] = useState("");
@@ -39,8 +99,8 @@ export default function AdminPage() {
       if (!response.ok) {
         setItems([]);
         setMessage(response.status === 401 || response.status === 403
-          ? "تتطلب هذه الصفحة تسجيل الدخول بحساب مدير."
-          : result.detail ?? "تعذّر تحميل الملاحظات.");
+          ? text.adminRequired
+          : result.detail ?? text.loadFailed);
         return;
       }
       setItems(result);
@@ -48,7 +108,7 @@ export default function AdminPage() {
         ? current
         : result[0]?.id ?? "");
     } catch {
-      setMessage("تعذّر الاتصال بالخادم. حاول مجدداً.");
+      setMessage(text.connection);
     } finally {
       setBusy(false);
     }
@@ -68,13 +128,13 @@ export default function AdminPage() {
       );
       const result = await response.json();
       if (!response.ok) {
-        setMessage(result.detail ?? "تعذّر تحديث الحالة.");
+        setMessage(result.detail ?? text.updateFailed);
         return;
       }
       setItems((current) => current.map((item) => item.id === selected.id ? { ...item, status } : item));
-      setMessage("تم تحديث الحالة.");
+      setMessage(text.updated);
     } catch {
-      setMessage("تعذّر الاتصال بالخادم. حاول مجدداً.");
+      setMessage(text.connection);
     } finally {
       setBusy(false);
     }
@@ -91,13 +151,13 @@ export default function AdminPage() {
       );
       const result = await response.json();
       if (!response.ok) {
-        setMessage(result.detail ?? "تعذّر إرسال الرد. تحقق من إعدادات البريد.");
+        setMessage(result.detail ?? text.replyFailed);
         return;
       }
       setReply("");
-      setMessage("أُرسل الرد إلى البريد الإلكتروني.");
+      setMessage(text.replySent);
     } catch {
-      setMessage("تعذّر الاتصال بالخادم أو بخدمة البريد.");
+      setMessage(text.mailConnection);
     } finally {
       setBusy(false);
     }
@@ -106,64 +166,65 @@ export default function AdminPage() {
   async function copyEmail(email: string) {
     try {
       await navigator.clipboard.writeText(email);
-      setMessage("نُسخ البريد الإلكتروني.");
+      setMessage(text.copied);
     } catch {
-      setMessage("تعذّر نسخ البريد. يمكنك تحديده ونسخه يدوياً.");
+      setMessage(text.copyFailed);
     }
   }
 
-  return <main className="page-wrap">
+  const dateLocale = language === "fr" ? "fr-FR" : language === "ar" ? "ar-TN" : "en";
+  return <main className="page-wrap" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
     <section className="page-intro">
-      <p className="eyebrow">إدارة محمية</p>
-      <h1>إدارة الملاحظات</h1>
-      <p>تظهر هنا الرسائل التي أكملت التحقق من البريد فقط. صلاحيات الإدارة مطبّقة على الخادم.</p>
+      <p className="eyebrow">{text.protected}</p>
+      <h1>{text.title}</h1>
+      <p>{text.description}</p>
     </section>
     {message && <p className="notice" role="status">{message}</p>}
     <div className="admin-toolbar card">
-      <label>تصفية الحالة
+      <label>{text.filter}
         <select value={filter} onChange={(event) => {
           const value = event.target.value as FeedbackStatus | "all";
           setFilter(value);
           void loadItems(value);
         }}>
-          <option value="all">كل الحالات</option>
+          <option value="all">{text.all}</option>
           {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </select>
       </label>
       <button className="secondary-button" disabled={busy} onClick={() => void loadItems()}>
-        {busy ? "جارٍ التحميل…" : "تحديث القائمة"}
+        {busy ? text.loading : text.refresh}
       </button>
-      <span className="muted">{items.length} رسالة كحد أقصى 200</span>
+      <span className="muted">{text.maxMessages.replace("{count}", String(items.length))}</span>
     </div>
     <div className="admin-grid">
-      <section className="card admin-list" aria-label="قائمة الملاحظات">
+      <section className="card admin-list" aria-label={text.list}>
         {items.length ? items.map((item) => <button
           key={item.id}
           className={`admin-item ${selectedId === item.id ? "selected" : ""}`}
           onClick={() => { setSelectedId(item.id); setReply(""); }}
         >
-          <span><strong>{item.display_name || item.email}</strong><small>{statusLabels[item.status]} · {item.category}</small></span>
-          <span className="muted">{new Date(item.created_at).toLocaleDateString()}</span>
+          <span><strong>{item.display_name || item.email}</strong><small>{statusLabels[item.status]} · {categoryLabel(item.category)}</small></span>
+          <span className="muted">{new Date(item.created_at).toLocaleDateString(dateLocale)}</span>
           <p>{item.message}</p>
-        </button>) : <p className="muted">{busy ? "جارٍ التحميل…" : "لا توجد رسائل مطابقة."}</p>}
+        </button>) : <p className="muted">{busy ? text.loading : text.noMessages}</p>}
       </section>
       <section className="card admin-detail">
         {selected ? <>
           <div className="form-top">
-            <div><p className="eyebrow">تفاصيل الرسالة</p><h2>{selected.display_name || "زائر"}</h2></div>
-            <button className="secondary-button" onClick={() => void copyEmail(selected.email)}>نسخ البريد</button>
+            <div><p className="eyebrow">{text.details}</p><h2>{selected.display_name || text.visitor}</h2></div>
+            <button className="secondary-button" onClick={() => void copyEmail(selected.email)}>{text.copyEmail}</button>
           </div>
-          <p><a href={`mailto:${selected.email}`}>{selected.email}</a> · {selected.category} · {new Date(selected.created_at).toLocaleString()}</p>
+          <p><a href={`mailto:${selected.email}`}>{selected.email}</a> · {categoryLabel(selected.category)} · {new Date(selected.created_at).toLocaleString(dateLocale)}</p>
           <blockquote className="admin-message">{selected.message}</blockquote>
-          <label>الحالة
+          <label>{text.status}
             <select value={selected.status} disabled={busy} onChange={(event) => void updateStatus(event.target.value as FeedbackStatus)}>
               {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
             </select>
           </label>
-          <label>الرد عبر البريد الإلكتروني<textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={6} maxLength={5000} placeholder="اكتب رداً لا يتجاوز 5000 حرف…" /></label>
-          <button className="primary" disabled={busy || !reply.trim()} onClick={sendReply}>إرسال الرد</button>
-          <small className="muted">يتطلب الإرسال إعداد SMTP صالحاً في الخادم. لا تُضمّن بيانات شخصية عن التلاميذ في الرد.</small>
-        </> : <div className="empty-output"><h2>اختر رسالة</h2><p>يمكنك تحديث حالتها أو الرد على صاحبها.</p></div>}
+          <label>{text.replyByEmail}<textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={6} maxLength={5000} placeholder={text.replyPlaceholder} /></label>
+          <button className="primary" disabled={busy || !reply.trim()} onClick={sendReply}>{text.sendReply}</button>
+          <small className="muted">{text.smtp}</small>
+        </> : <div className="empty-output"><h2>{text.chooseMessage}</h2><p>{text.chooseHint}</p></div>}
       </section>
     </div>
   </main>;

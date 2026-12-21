@@ -64,6 +64,9 @@ const translations: Record<Language, {
   connectionError: string;
   logoutMessage: string;
   language: string;
+  selectGrade: string;
+  selectSubject: string;
+  other: string;
 }> = {
   fr: {
     brand: "Compagnon pédagogique",
@@ -114,6 +117,9 @@ const translations: Record<Language, {
     connectionError: "Impossible de joindre le serveur. Vérifiez qu’il est démarré puis réessayez.",
     logoutMessage: "Vous êtes déconnecté(e).",
     language: "Langue",
+    selectGrade: "Choisir un niveau",
+    selectSubject: "Choisir une matière",
+    other: "Autre",
   },
   ar: {
     brand: "رفيق المعلّم والأستاذ",
@@ -164,6 +170,9 @@ const translations: Record<Language, {
     connectionError: "تعذّر الاتصال بالخادم. تحقق من تشغيل الخدمة وحاول مجدداً.",
     logoutMessage: "تم تسجيل الخروج.",
     language: "اللغة",
+    selectGrade: "اختر المستوى",
+    selectSubject: "اختر المادة",
+    other: "أخرى",
   },
   en: {
     brand: "Teacher's Pedagogical Companion",
@@ -214,14 +223,69 @@ const translations: Record<Language, {
     connectionError: "Couldn't connect to the server. Check that it is running and try again.",
     logoutMessage: "You have signed out.",
     language: "Language",
+    selectGrade: "Select a grade",
+    selectSubject: "Select a subject",
+    other: "Other",
   },
 };
+
+type EducationOption = { value: string; labels: Record<Language, string> };
+
+const gradesByCycle: Record<string, EducationOption[]> = {
+  primary: [
+    { value: "1ère année primaire", labels: { fr: "1ère année primaire", ar: "السنة الأولى ابتدائي", en: "1st year primary" } },
+    { value: "2ème année primaire", labels: { fr: "2ème année primaire", ar: "السنة الثانية ابتدائي", en: "2nd year primary" } },
+    { value: "3ème année primaire", labels: { fr: "3ème année primaire", ar: "السنة الثالثة ابتدائي", en: "3rd year primary" } },
+    { value: "4ème année primaire", labels: { fr: "4ème année primaire", ar: "السنة الرابعة ابتدائي", en: "4th year primary" } },
+    { value: "5ème année primaire", labels: { fr: "5ème année primaire", ar: "السنة الخامسة ابتدائي", en: "5th year primary" } },
+    { value: "6ème année primaire", labels: { fr: "6ème année primaire", ar: "السنة السادسة ابتدائي", en: "6th year primary" } },
+  ],
+  middle: [
+    { value: "7ème année de base", labels: { fr: "7ème année de base", ar: "السنة السابعة أساسي", en: "7th year basic education" } },
+    { value: "8ème année de base", labels: { fr: "8ème année de base", ar: "السنة الثامنة أساسي", en: "8th year basic education" } },
+    { value: "9ème année de base", labels: { fr: "9ème année de base", ar: "السنة التاسعة أساسي", en: "9th year basic education" } },
+  ],
+  secondary: [
+    { value: "1ère année secondaire", labels: { fr: "1ère année secondaire", ar: "السنة الأولى ثانوي", en: "1st year secondary" } },
+    { value: "2ème année secondaire", labels: { fr: "2ème année secondaire", ar: "السنة الثانية ثانوي", en: "2nd year secondary" } },
+    { value: "3ème année secondaire", labels: { fr: "3ème année secondaire", ar: "السنة الثالثة ثانوي", en: "3rd year secondary" } },
+    { value: "4ème année secondaire", labels: { fr: "4ème année secondaire", ar: "السنة الرابعة ثانوي", en: "4th year secondary" } },
+  ],
+  university: [
+    { value: "1ère année universitaire", labels: { fr: "1ère année universitaire", ar: "السنة الجامعية الأولى", en: "1st year university" } },
+    { value: "2ème année universitaire", labels: { fr: "2ème année universitaire", ar: "السنة الجامعية الثانية", en: "2nd year university" } },
+    { value: "3ème année universitaire", labels: { fr: "3ème année universitaire", ar: "السنة الجامعية الثالثة", en: "3rd year university" } },
+    { value: "4ème année universitaire et plus", labels: { fr: "4ème année et plus", ar: "السنة الجامعية الرابعة فما فوق", en: "4th year or above" } },
+  ],
+};
+
+const subjects: EducationOption[] = [
+  { value: "Arabe", labels: { fr: "Arabe", ar: "العربية", en: "Arabic" } },
+  { value: "Français", labels: { fr: "Français", ar: "الفرنسية", en: "French" } },
+  { value: "Anglais", labels: { fr: "Anglais", ar: "الإنجليزية", en: "English" } },
+  { value: "Mathématiques", labels: { fr: "Mathématiques", ar: "الرياضيات", en: "Mathematics" } },
+  { value: "Sciences de la vie et de la Terre", labels: { fr: "Sciences de la vie et de la Terre", ar: "علوم الحياة والأرض", en: "Life and earth sciences" } },
+  { value: "Physique-chimie", labels: { fr: "Physique-chimie", ar: "الفيزياء والكيمياء", en: "Physics and chemistry" } },
+  { value: "Technologie", labels: { fr: "Technologie", ar: "التكنولوجيا", en: "Technology" } },
+  { value: "Histoire-géographie", labels: { fr: "Histoire-géographie", ar: "التاريخ والجغرافيا", en: "History and geography" } },
+  { value: "Informatique", labels: { fr: "Informatique", ar: "الإعلامية", en: "Computer science" } },
+  { value: "Éducation islamique", labels: { fr: "Éducation islamique", ar: "التربية الإسلامية", en: "Islamic education" } },
+  { value: "Éducation civique", labels: { fr: "Éducation civique", ar: "التربية المدنية", en: "Civic education" } },
+  { value: "Éducation physique", labels: { fr: "Éducation physique", ar: "التربية البدنية", en: "Physical education" } },
+  { value: "Philosophie", labels: { fr: "Philosophie", ar: "الفلسفة", en: "Philosophy" } },
+  { value: "Économie et gestion", labels: { fr: "Économie et gestion", ar: "الاقتصاد والتصرف", en: "Economics and management" } },
+];
 
 export default function Home() {
   const [account, setAccount] = useState<Account | null>(null);
   const [message, setMessage] = useState("");
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [roleType, setRoleType] = useState<"instituteur" | "professeur">("instituteur");
+  const [cycle, setCycle] = useState("primary");
+  const [grade, setGrade] = useState("");
+  const [subject, setSubject] = useState("");
+  const [customGrade, setCustomGrade] = useState("");
+  const [customSubject, setCustomSubject] = useState("");
   const [language, setLanguage] = useState<Language>("fr");
   const text = translations[language];
 
@@ -236,6 +300,25 @@ export default function Home() {
   function changeLanguage(value: Language) {
     setLanguage(value);
     window.localStorage.setItem("pedago-language", value);
+    window.dispatchEvent(new CustomEvent("pedago-language-change", { detail: value }));
+  }
+
+  function changeRole(value: "instituteur" | "professeur") {
+    const nextCycle = value === "instituteur" ? "primary" : "middle";
+    setRoleType(value);
+    setCycle(nextCycle);
+    setGrade("");
+    setCustomGrade("");
+    setSubject("");
+    setCustomSubject("");
+  }
+
+  function changeCycle(value: string) {
+    setCycle(value);
+    setGrade("");
+    setCustomGrade("");
+    setSubject("");
+    setCustomSubject("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -305,10 +388,31 @@ export default function Home() {
           <form onSubmit={submit}>
             {mode === "signup" && <>
               <label>{text.displayName}<input name="display_name" required minLength={2} placeholder={text.displayNamePlaceholder} /></label>
-              <label>{text.role}<select name="role_type" required value={roleType} onChange={(event) => setRoleType(event.target.value as "instituteur" | "professeur")}><option value="instituteur">{text.teacher}</option><option value="professeur">{text.professor}</option></select></label>
-              <div className="row"><label>{text.cycle}<select name="cycle" required key={roleType} defaultValue={roleType === "instituteur" ? "primary" : "middle"}>{roleType === "instituteur" ? <option value="primary">{text.primary}</option> : <><option value="middle">{text.middle}</option><option value="secondary">{text.secondary}</option><option value="university">{text.university}</option></>}</select></label><label>{text.grade}<input name="grade" required placeholder={text.gradePlaceholder} /></label></div>
+              <label>{text.role}<select name="role_type" required value={roleType} onChange={(event) => changeRole(event.target.value as "instituteur" | "professeur")}><option value="instituteur">{text.teacher}</option><option value="professeur">{text.professor}</option></select></label>
+              <div className="row">
+                <label>{text.cycle}<select name="cycle" required value={cycle} onChange={(event) => changeCycle(event.target.value)}>{roleType === "instituteur" ? <option value="primary">{text.primary}</option> : <><option value="middle">{text.middle}</option><option value="secondary">{text.secondary}</option><option value="university">{text.university}</option></>}</select></label>
+                <label>{text.grade}
+                  <select value={grade} required onChange={(event) => setGrade(event.target.value)}>
+                    <option value="">{text.selectGrade}</option>
+                    {gradesByCycle[cycle].map((option) => <option key={option.value} value={option.value}>{option.labels[language]}</option>)}
+                    <option value="__other__">{text.other}</option>
+                  </select>
+                  {grade === "__other__"
+                    ? <input name="grade" required value={customGrade} onChange={(event) => setCustomGrade(event.target.value)} placeholder={text.gradePlaceholder} />
+                    : <input type="hidden" name="grade" value={grade} />}
+                </label>
+              </div>
               <input type="hidden" name="preferred_language" value={language} />
-              <div className="row"><label>{text.subject}<input name="subject" required placeholder={text.subjectPlaceholder} /></label></div>
+              <div className="row"><label>{text.subject}
+                <select value={subject} required onChange={(event) => setSubject(event.target.value)}>
+                  <option value="">{text.selectSubject}</option>
+                  {subjects.map((option) => <option key={option.value} value={option.value}>{option.labels[language]}</option>)}
+                  <option value="__other__">{text.other}</option>
+                </select>
+                {subject === "__other__"
+                  ? <input name="subject" required value={customSubject} onChange={(event) => setCustomSubject(event.target.value)} placeholder={text.subjectPlaceholder} />
+                  : <input type="hidden" name="subject" value={subject} />}
+              </label></div>
               <label>{text.referralCode}<input name="referral_code" /></label>
             </>}
             <label>{text.email}<input name="email" type="email" autoComplete="email" required /></label>

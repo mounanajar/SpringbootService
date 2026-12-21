@@ -277,6 +277,25 @@ const subjects: EducationOption[] = [
   { value: "Économie et gestion", labels: { fr: "Économie et gestion", ar: "الاقتصاد والتصرف", en: "Economics and management" } },
 ];
 
+const subjectsByCycle: Record<string, string[]> = {
+  primary: [
+    "Arabe", "Français", "Mathématiques", "Sciences de la vie et de la Terre",
+    "Histoire-géographie", "Éducation islamique", "Éducation civique", "Éducation physique",
+  ],
+  middle: [
+    "Arabe", "Français", "Anglais", "Mathématiques", "Sciences de la vie et de la Terre",
+    "Physique-chimie", "Technologie", "Histoire-géographie", "Informatique",
+    "Éducation islamique", "Éducation civique", "Éducation physique",
+  ],
+  secondary: [
+    "Arabe", "Français", "Anglais", "Mathématiques", "Sciences de la vie et de la Terre",
+    "Physique-chimie", "Technologie", "Histoire-géographie", "Informatique",
+    "Éducation islamique", "Éducation civique", "Éducation physique", "Philosophie",
+    "Économie et gestion",
+  ],
+  university: subjects.map(({ value }) => value),
+};
+
 function getRequestedReturnPath() {
   const requestedPath = new URLSearchParams(window.location.search).get("next");
   if (!requestedPath?.startsWith("/") || requestedPath.startsWith("//")) return null;
@@ -441,7 +460,7 @@ export default function Home() {
               <div className="row"><label>{text.subject}
                 <select value={subject} required onChange={(event) => setSubject(event.target.value)}>
                   <option value="">{text.selectSubject}</option>
-                  {subjects.map((option) => <option key={option.value} value={option.value}>{option.labels[language]}</option>)}
+                  {subjects.filter((option) => subjectsByCycle[cycle].includes(option.value)).map((option) => <option key={option.value} value={option.value}>{option.labels[language]}</option>)}
                   <option value="__other__">{text.other}</option>
                 </select>
                 {subject === "__other__"

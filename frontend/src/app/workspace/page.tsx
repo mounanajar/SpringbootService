@@ -8,6 +8,7 @@ type Question = { prompt: string; points: number; correction: string };
 type Draft = { id: string; title: string; content: string; language: string; version: number };
 type Citation = { title: string; citation: string | null; source_trust: string; confidence: number };
 type Profile = { user: { cycle: string; grade: string; subject: string; preferred_language: string }; credits_remaining: number };
+type DraftTask = "lesson" | "activity" | "assessment" | "report";
 
 const copy: Record<Language, Record<string, string>> = {
   fr: {
@@ -15,6 +16,8 @@ const copy: Record<Language, Record<string, string>> = {
     description: "Créez une leçon, une activité ou une évaluation, puis relisez-la et modifiez-la avant de l'utiliser.",
     whatToday: "Que préparons-nous aujourd'hui ?", units: "crédits", draftType: "Type de brouillon",
     lesson: "Leçon / fiche pédagogique", activity: "Activité et différenciation", assessment: "Évaluation", report: "Note pédagogique générale",
+    lessonHint: "Préparer une séance structurée", activityHint: "Adapter une activité aux besoins", assessmentHint: "Construire un contrôle équilibré", reportHint: "Rédiger une observation utile",
+    yourProfile: "Votre contexte pédagogique", profileMissing: "Complétez votre niveau et votre matière dans votre compte.",
     topic: "Sujet", topicPlaceholder: "Ex. : addition des fractions", objectives: "Objectifs ou compétences (un par ligne)",
     objectivePlaceholder: "Résoudre un problème...", duration: "Durée en minutes", examTrack: "Concours",
     noSimulation: "Sans simulation", sixth: "Sixième année primaire", ninth: "Neuvième année de base", bac: "Baccalauréat",
@@ -38,6 +41,8 @@ const copy: Record<Language, Record<string, string>> = {
     description: "أنشئ جذاذة أو نشاطاً أو فرضاً، ثم راجعه وعدّله قبل استخدامه.",
     whatToday: "ماذا نعدّ اليوم؟", units: "وحدة", draftType: "نوع المسودة",
     lesson: "جذاذة / درس", activity: "نشاط وتمايز", assessment: "فرض أو تقييم", report: "ملاحظة تربوية عامة",
+    lessonHint: "إعداد حصة منظمة", activityHint: "تكييف نشاط حسب الاحتياجات", assessmentHint: "إعداد تقييم متوازن", reportHint: "صياغة ملاحظة تربوية مفيدة",
+    yourProfile: "سياقك التربوي", profileMissing: "أكمل المستوى والمادة في صفحة حسابك.",
     topic: "الموضوع", topicPlaceholder: "مثال: جمع الكسور", objectives: "الأهداف أو المهارات (كل هدف في سطر)",
     objectivePlaceholder: "حلّ وضعية مسألة...", duration: "المدة بالدقائق", examTrack: "سلك المناظرة",
     noSimulation: "بدون محاكاة", sixth: "السادسة ابتدائي", ninth: "التاسعة أساسي", bac: "البكالوريا",
@@ -61,6 +66,8 @@ const copy: Record<Language, Record<string, string>> = {
     description: "Create a lesson, activity, or assessment, then review and edit it before use.",
     whatToday: "What are we preparing today?", units: "credits", draftType: "Draft type",
     lesson: "Lesson plan", activity: "Activity and differentiation", assessment: "Assessment", report: "General teaching note",
+    lessonHint: "Plan a structured lesson", activityHint: "Adapt an activity to learner needs", assessmentHint: "Build a balanced assessment", reportHint: "Write a useful teaching note",
+    yourProfile: "Your teaching context", profileMissing: "Add your grade and subject in your account.",
     topic: "Topic", topicPlaceholder: "For example: adding fractions", objectives: "Objectives or skills (one per line)",
     objectivePlaceholder: "Solve a word problem...", duration: "Duration in minutes", examTrack: "Exam track",
     noSimulation: "No simulation", sixth: "Sixth year primary", ninth: "Ninth year basic", bac: "Baccalaureate",
@@ -85,7 +92,7 @@ export default function WorkspacePage() {
   const uiLanguage = useLanguage();
   const text = copy[uiLanguage];
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [task, setTask] = useState("lesson");
+  const [task, setTask] = useState<DraftTask>("lesson");
   const [topic, setTopic] = useState("");
   const [objectives, setObjectives] = useState("");
   const [minutes, setMinutes] = useState(50);
@@ -104,6 +111,12 @@ export default function WorkspacePage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const pointsSum = useMemo(() => questions.reduce((sum, question) => sum + Number(question.points || 0), 0), [questions]);
+  const taskOptions: { id: DraftTask; icon: string; title: string; hint: string }[] = [
+    { id: "lesson", icon: "▤", title: text.lesson, hint: text.lessonHint },
+    { id: "activity", icon: "✦", title: text.activity, hint: text.activityHint },
+    { id: "assessment", icon: "✓", title: text.assessment, hint: text.assessmentHint },
+    { id: "report", icon: "☷", title: text.report, hint: text.reportHint },
+  ];
 
   useEffect(() => {
     fetch(`${api}/api/account`, { credentials: "include" })
@@ -227,8 +240,25 @@ export default function WorkspacePage() {
       <section className="page-intro"><p className="eyebrow">{text.intro}</p><h1>{text.title}</h1><p>{text.description}</p></section>
       <div className="workspace-grid">
         <form className="card workspace-form" onSubmit={generate}>
-          <div className="form-top"><h2>{text.whatToday}</h2><span className="credit-pill">{profile?.credits_remaining ?? "—"} {text.units}</span></div>
-          <label>{text.draftType}<select value={task} onChange={(event) => setTask(event.target.value)}><option value="lesson">{text.lesson}</option><option value="activity">{text.activity}</option><option value="assessment">{text.assessment}</option><option value="report">{text.report}</option></select></label>
+          <div className="form-top"><div><p className="eyebrow">{text.draftType}</p><h2>{text.whatToday}</h2></div><span className="credit-pill">{profile?.credits_remaining ?? "—"} {text.units}</span></div>
+          <div className="profile-context">
+            <span>{text.yourProfile}</span>
+            <strong>{profile?.user ? `${profile.user.grade} · ${profile.user.subject}` : text.profileMissing}</strong>
+          </div>
+          <div className="task-options" role="group" aria-label={text.draftType}>
+            {taskOptions.map((option) => (
+              <button
+                type="button"
+                key={option.id}
+                className={`task-option${task === option.id ? " selected" : ""}`}
+                aria-pressed={task === option.id}
+                onClick={() => setTask(option.id)}
+              >
+                <span className="task-option-icon" aria-hidden="true">{option.icon}</span>
+                <span className="task-option-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
+              </button>
+            ))}
+          </div>
           <label>{text.topic}<input value={topic} onChange={(event) => setTopic(event.target.value)} required minLength={2} placeholder={text.topicPlaceholder} /></label>
           <label>{text.objectives}<textarea value={objectives} onChange={(event) => setObjectives(event.target.value)} rows={3} placeholder={text.objectivePlaceholder} /></label>
           {task !== "assessment" && <label>{text.duration}<input type="number" min={10} max={240} value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} /></label>}

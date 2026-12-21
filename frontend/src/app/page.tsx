@@ -337,13 +337,21 @@ export default function Home() {
         body: JSON.stringify(data),
       });
       if (!response.ok) {
-        const error: { detail?: unknown; message?: unknown; request_id?: unknown } | null =
-          await response.json().catch(() => null);
+        const responseBody = await response.text();
+        let error: { detail?: unknown; message?: unknown; request_id?: unknown } | null = null;
+        try {
+          error = JSON.parse(responseBody);
+        } catch {
+          // Non-JSON proxy and CORS errors are useful diagnostics too.
+        }
         const detail = typeof error?.detail === "string"
           ? error.detail
           : typeof error?.message === "string" ? error.message : null;
         const requestId = typeof error?.request_id === "string" ? error.request_id : "n/a";
-        setMessage(detail ?? text.serverError
+        const plainTextError = response.headers.get("content-type")?.includes("text/plain")
+          ? responseBody.trim().slice(0, 300)
+          : null;
+        setMessage(detail ?? plainTextError ?? text.serverError
           .replace("{status}", String(response.status))
           .replace("{requestId}", requestId));
         return;

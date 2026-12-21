@@ -59,7 +59,7 @@ const translations: Record<Language, {
   haveAccount: string;
   needAccount: string;
   footer: string;
-  registrationError: string;
+  serverError: string;
   accountError: string;
   connectionError: string;
   logoutMessage: string;
@@ -112,7 +112,7 @@ const translations: Record<Language, {
     haveAccount: "Vous avez déjà un compte ? Connectez-vous",
     needAccount: "Nouveau ? Créez un compte",
     footer: "Les contenus générés sont des brouillons à vérifier. N’ajoutez pas de données personnelles concernant des élèves ou des mineurs.",
-    registrationError: "Impossible de terminer la demande.",
+    serverError: "Le serveur a renvoyé une erreur (HTTP {status}). Référence : {requestId}",
     accountError: "Connexion réussie, mais le compte n’a pas pu être chargé.",
     connectionError: "Impossible de joindre le serveur. Vérifiez qu’il est démarré puis réessayez.",
     logoutMessage: "Vous êtes déconnecté(e).",
@@ -165,7 +165,7 @@ const translations: Record<Language, {
     haveAccount: "لديك حساب؟ سجّل الدخول",
     needAccount: "مستخدم جديد؟ أنشئ حساباً",
     footer: "التوليدات مسودّات قابلة للمراجعة. لا تُدخل بيانات شخصية عن التلاميذ أو القُصّر.",
-    registrationError: "تعذّر إتمام الطلب.",
+    serverError: "أعاد الخادم خطأ (HTTP {status}). رقم المرجع: {requestId}",
     accountError: "تم تسجيل الدخول، لكن تعذّر تحميل الحساب.",
     connectionError: "تعذّر الاتصال بالخادم. تحقق من تشغيل الخدمة وحاول مجدداً.",
     logoutMessage: "تم تسجيل الخروج.",
@@ -218,7 +218,7 @@ const translations: Record<Language, {
     haveAccount: "Already have an account? Sign in",
     needAccount: "New here? Create an account",
     footer: "Generated content is a draft and must be reviewed. Do not enter personal information about pupils or minors.",
-    registrationError: "We couldn't complete the request.",
+    serverError: "The server returned an error (HTTP {status}). Reference: {requestId}",
     accountError: "Signed in, but we couldn't load your account.",
     connectionError: "Couldn't connect to the server. Check that it is running and try again.",
     logoutMessage: "You have signed out.",
@@ -329,18 +329,29 @@ export default function Home() {
     if (typeof data.referral_code === "string" && !data.referral_code.trim()) {
       delete data.referral_code;
     }
-    const response = await fetch(`${api}/api/auth/${mode}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      setMessage(error.detail ?? text.registrationError);
-      return;
+    try {
+      const response = await fetch(`${api}/api/auth/${mode}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) {
+        const error: { detail?: unknown; message?: unknown; request_id?: unknown } | null =
+          await response.json().catch(() => null);
+        const detail = typeof error?.detail === "string"
+          ? error.detail
+          : typeof error?.message === "string" ? error.message : null;
+        const requestId = typeof error?.request_id === "string" ? error.request_id : "n/a";
+        setMessage(detail ?? text.serverError
+          .replace("{status}", String(response.status))
+          .replace("{requestId}", requestId));
+        return;
+      }
+      await loadAccount();
+    } catch {
+      setMessage(text.connectionError);
     }
-    await loadAccount();
   }
 
   async function loadAccount() {

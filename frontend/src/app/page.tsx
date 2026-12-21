@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "../lib/api";
 
 type Account = {
@@ -276,7 +277,17 @@ const subjects: EducationOption[] = [
   { value: "Économie et gestion", labels: { fr: "Économie et gestion", ar: "الاقتصاد والتصرف", en: "Economics and management" } },
 ];
 
+function getRequestedReturnPath() {
+  const requestedPath = new URLSearchParams(window.location.search).get("next");
+  if (!requestedPath?.startsWith("/") || requestedPath.startsWith("//")) return null;
+  const target = new URL(requestedPath, window.location.origin);
+  return target.origin === window.location.origin
+    ? `${target.pathname}${target.search}${target.hash}`
+    : null;
+}
+
 export default function Home() {
+  const router = useRouter();
   const [account, setAccount] = useState<Account | null>(null);
   const [message, setMessage] = useState("");
   const [mode, setMode] = useState<"signup" | "login">("signup");
@@ -294,7 +305,9 @@ export default function Home() {
     if (savedLanguage === "fr" || savedLanguage === "ar" || savedLanguage === "en") {
       setLanguage(savedLanguage);
     }
-    void loadAccount();
+    const returnPath = getRequestedReturnPath();
+    if (returnPath) setMode("login");
+    void loadAccount(returnPath);
   }, []);
 
   function changeLanguage(value: Language) {
@@ -356,13 +369,14 @@ export default function Home() {
           .replace("{requestId}", requestId));
         return;
       }
-      await loadAccount();
+      window.dispatchEvent(new CustomEvent("pedago-auth-change", { detail: true }));
+      await loadAccount(getRequestedReturnPath());
     } catch {
       setMessage(text.connectionError);
     }
   }
 
-  async function loadAccount() {
+  async function loadAccount(returnPath: string | null = null) {
     try {
       const response = await fetch(`${api}/api/account`, { credentials: "include" });
       if (response.status === 401) return;
@@ -371,6 +385,7 @@ export default function Home() {
         return;
       }
       setAccount(await response.json());
+      if (returnPath) router.replace(returnPath);
     } catch {
       setMessage(text.connectionError);
     }
@@ -378,6 +393,7 @@ export default function Home() {
 
   async function logout() {
     await fetch(`${api}/api/auth/logout`, { method: "POST", credentials: "include" });
+    window.dispatchEvent(new CustomEvent("pedago-auth-change", { detail: false }));
     setAccount(null);
     setMessage(text.logoutMessage);
   }

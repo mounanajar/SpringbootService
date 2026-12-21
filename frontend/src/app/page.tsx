@@ -253,10 +253,16 @@ const gradesByCycle: Record<string, EducationOption[]> = {
     { value: "4ème année secondaire", labels: { fr: "4ème année secondaire", ar: "السنة الرابعة ثانوي", en: "4th year secondary" } },
   ],
   university: [
-    { value: "1ère année universitaire", labels: { fr: "1ère année universitaire", ar: "السنة الجامعية الأولى", en: "1st year university" } },
-    { value: "2ème année universitaire", labels: { fr: "2ème année universitaire", ar: "السنة الجامعية الثانية", en: "2nd year university" } },
-    { value: "3ème année universitaire", labels: { fr: "3ème année universitaire", ar: "السنة الجامعية الثالثة", en: "3rd year university" } },
-    { value: "4ème année universitaire et plus", labels: { fr: "4ème année et plus", ar: "السنة الجامعية الرابعة فما فوق", en: "4th year or above" } },
+    { value: "Cycle préparatoire – 1ère année", labels: { fr: "Cycle préparatoire – 1ère année", ar: "السنة الأولى تحضيري", en: "Preparatory cycle – year 1" } },
+    { value: "Cycle préparatoire – 2ème année", labels: { fr: "Cycle préparatoire – 2ème année", ar: "السنة الثانية تحضيري", en: "Preparatory cycle – year 2" } },
+    { value: "Licence – L1", labels: { fr: "Licence – L1", ar: "إجازة – السنة الأولى", en: "Bachelor's – year 1" } },
+    { value: "Licence – L2", labels: { fr: "Licence – L2", ar: "إجازة – السنة الثانية", en: "Bachelor's – year 2" } },
+    { value: "Licence – L3", labels: { fr: "Licence – L3", ar: "إجازة – السنة الثالثة", en: "Bachelor's – year 3" } },
+    { value: "Cycle ingénieur – 1ère année", labels: { fr: "Cycle ingénieur – 1ère année", ar: "هندسة – السنة الأولى", en: "Engineering cycle – year 1" } },
+    { value: "Cycle ingénieur – 2ème année", labels: { fr: "Cycle ingénieur – 2ème année", ar: "هندسة – السنة الثانية", en: "Engineering cycle – year 2" } },
+    { value: "Cycle ingénieur – 3ème année", labels: { fr: "Cycle ingénieur – 3ème année", ar: "هندسة – السنة الثالثة", en: "Engineering cycle – year 3" } },
+    { value: "Master – M1", labels: { fr: "Master – M1", ar: "ماجستير – السنة الأولى", en: "Master's – year 1" } },
+    { value: "Master – M2", labels: { fr: "Master – M2", ar: "ماجستير – السنة الثانية", en: "Master's – year 2" } },
   ],
 };
 

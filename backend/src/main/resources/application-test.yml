@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:pedago-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+app:
+  environment: development
+  jwt-secret: test-jwt-secret-with-at-least-32-characters
+  payment-webhook-secret: test-payment-secret-with-at-least-32-characters
+  jwt-minutes: 60
+  cookie-secure: false
+  trial-credits: 50
+  referral-reward-credits: 10
+  referral-reward-cap: 50
+  frontend-origin: http://localhost:3000

@@ -1,0 +1,325 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { api } from "../lib/api";
+
+type Account = {
+  user: { display_name: string; email: string; role_type: string; cycle: string; grade: string; subject: string };
+  subscription_status: string;
+  credits_remaining: number;
+  trial_ends_at: string | null;
+  referral_code: string;
+  referrals_pending: number;
+  referrals_qualified: number;
+};
+
+type Language = "fr" | "ar" | "en";
+
+const translations: Record<Language, {
+  brand: string;
+  tagline: string;
+  privacy: string;
+  eyebrow: string;
+  headline: string;
+  headlineEmphasis: string;
+  lead: string;
+  account: string;
+  welcome: string;
+  logout: string;
+  balance: string;
+  subscription: string;
+  referrals: string;
+  role: string;
+  teacher: string;
+  professor: string;
+  invitation: string;
+  pending: string;
+  startFree: string;
+  welcomeBack: string;
+  createSpace: string;
+  login: string;
+  secureAccount: string;
+  displayName: string;
+  displayNamePlaceholder: string;
+  cycle: string;
+  primary: string;
+  middle: string;
+  secondary: string;
+  university: string;
+  grade: string;
+  gradePlaceholder: string;
+  subject: string;
+  subjectPlaceholder: string;
+  referralCode: string;
+  email: string;
+  password: string;
+  passwordHint: string;
+  createAccount: string;
+  signIn: string;
+  haveAccount: string;
+  needAccount: string;
+  footer: string;
+  registrationError: string;
+  accountError: string;
+  connectionError: string;
+  logoutMessage: string;
+  language: string;
+}> = {
+  fr: {
+    brand: "Compagnon pédagogique",
+    tagline: "Plateforme pédagogique tunisienne",
+    privacy: "Vos données restent privées",
+    eyebrow: "Un espace de travail pédagogique complet",
+    headline: "Chaque jour de classe,",
+    headlineEmphasis: "votre compagnon est là.",
+    lead: "Préparez vos cours, activités et évaluations dans un espace privé, adapté à votre fonction et aux programmes tunisiens.",
+    account: "Espace du compte",
+    welcome: "Bienvenue",
+    logout: "Se déconnecter",
+    balance: "Crédits disponibles",
+    subscription: "Abonnement",
+    referrals: "Parrainages qualifiés",
+    role: "Fonction",
+    teacher: "Instituteur",
+    professor: "Professeur",
+    invitation: "Code de parrainage",
+    pending: "En attente",
+    startFree: "Commencez gratuitement",
+    welcomeBack: "Ravi de vous revoir",
+    createSpace: "Créer votre espace",
+    login: "Connexion",
+    secureAccount: "01 / Compte sécurisé",
+    displayName: "Nom affiché",
+    displayNamePlaceholder: "Le nom que vous souhaitez utiliser",
+    cycle: "Cycle",
+    primary: "Primaire",
+    middle: "Collège",
+    secondary: "Secondaire",
+    university: "Université",
+    grade: "Niveau",
+    gradePlaceholder: "Ex. : sixième année",
+    subject: "Matière",
+    subjectPlaceholder: "Ex. : mathématiques",
+    referralCode: "Code de parrainage (facultatif)",
+    email: "Adresse e-mail",
+    password: "Mot de passe",
+    passwordHint: "12 caractères minimum",
+    createAccount: "Créer un compte",
+    signIn: "Se connecter",
+    haveAccount: "Vous avez déjà un compte ? Connectez-vous",
+    needAccount: "Nouveau ? Créez un compte",
+    footer: "Les contenus générés sont des brouillons à vérifier. N’ajoutez pas de données personnelles concernant des élèves ou des mineurs.",
+    registrationError: "Impossible de terminer la demande.",
+    accountError: "Connexion réussie, mais le compte n’a pas pu être chargé.",
+    connectionError: "Impossible de joindre le serveur. Vérifiez qu’il est démarré puis réessayez.",
+    logoutMessage: "Vous êtes déconnecté(e).",
+    language: "Langue",
+  },
+  ar: {
+    brand: "رفيق المعلّم والأستاذ",
+    tagline: "منصّة بيداغوجية تونسية",
+    privacy: "بياناتك خاصة وآمنة",
+    eyebrow: "فضاء عمل تربوي متكامل",
+    headline: "كل يوم دراسي،",
+    headlineEmphasis: "رفيقك حاضر.",
+    lead: "حضّر دروسك وأنشطتك وتقييماتك في مساحة خاصة بك، ملائمة لرتبتك وبرامج التعليم في تونس.",
+    account: "فضاء الحساب",
+    welcome: "أهلاً",
+    logout: "تسجيل الخروج",
+    balance: "الرصيد المتاح",
+    subscription: "نوع الاشتراك",
+    referrals: "الإحالات المؤهلة",
+    role: "الرتبة",
+    teacher: "معلّم",
+    professor: "أستاذ",
+    invitation: "رمز الدعوة",
+    pending: "قيد الانتظار",
+    startFree: "ابدأ مجاناً",
+    welcomeBack: "مرحباً بعودتك",
+    createSpace: "أنشئ فضاءك",
+    login: "تسجيل الدخول",
+    secureAccount: "01 / حساب آمن",
+    displayName: "الاسم الظاهر",
+    displayNamePlaceholder: "الاسم الذي تفضّل استخدامه",
+    cycle: "السلك",
+    primary: "ابتدائي",
+    middle: "إعدادي",
+    secondary: "ثانوي",
+    university: "جامعي",
+    grade: "المستوى",
+    gradePlaceholder: "مثال: السادسة",
+    subject: "المادة",
+    subjectPlaceholder: "مثال: رياضيات",
+    referralCode: "رمز دعوة (اختياري)",
+    email: "البريد الإلكتروني",
+    password: "كلمة المرور",
+    passwordHint: "12 حرفاً على الأقل",
+    createAccount: "إنشاء الحساب",
+    signIn: "الدخول الآمن",
+    haveAccount: "لديك حساب؟ سجّل الدخول",
+    needAccount: "مستخدم جديد؟ أنشئ حساباً",
+    footer: "التوليدات مسودّات قابلة للمراجعة. لا تُدخل بيانات شخصية عن التلاميذ أو القُصّر.",
+    registrationError: "تعذّر إتمام الطلب.",
+    accountError: "تم تسجيل الدخول، لكن تعذّر تحميل الحساب.",
+    connectionError: "تعذّر الاتصال بالخادم. تحقق من تشغيل الخدمة وحاول مجدداً.",
+    logoutMessage: "تم تسجيل الخروج.",
+    language: "اللغة",
+  },
+  en: {
+    brand: "Teacher's Pedagogical Companion",
+    tagline: "A Tunisian educational platform",
+    privacy: "Your data stays private",
+    eyebrow: "A complete teaching workspace",
+    headline: "Every school day,",
+    headlineEmphasis: "your companion is here.",
+    lead: "Prepare lessons, activities, and assessments in your own private space, tailored to your role and Tunisia's curriculum.",
+    account: "Your account",
+    welcome: "Welcome",
+    logout: "Sign out",
+    balance: "Available credits",
+    subscription: "Subscription",
+    referrals: "Qualified referrals",
+    role: "Role",
+    teacher: "Primary teacher",
+    professor: "Teacher",
+    invitation: "Referral code",
+    pending: "Pending",
+    startFree: "Get started for free",
+    welcomeBack: "Welcome back",
+    createSpace: "Create your account",
+    login: "Sign in",
+    secureAccount: "01 / Secure account",
+    displayName: "Display name",
+    displayNamePlaceholder: "The name you'd like to use",
+    cycle: "Teaching cycle",
+    primary: "Primary",
+    middle: "Middle school",
+    secondary: "Secondary",
+    university: "University",
+    grade: "Grade",
+    gradePlaceholder: "For example: sixth grade",
+    subject: "Subject",
+    subjectPlaceholder: "For example: mathematics",
+    referralCode: "Referral code (optional)",
+    email: "Email address",
+    password: "Password",
+    passwordHint: "At least 12 characters",
+    createAccount: "Create account",
+    signIn: "Sign in securely",
+    haveAccount: "Already have an account? Sign in",
+    needAccount: "New here? Create an account",
+    footer: "Generated content is a draft and must be reviewed. Do not enter personal information about pupils or minors.",
+    registrationError: "We couldn't complete the request.",
+    accountError: "Signed in, but we couldn't load your account.",
+    connectionError: "Couldn't connect to the server. Check that it is running and try again.",
+    logoutMessage: "You have signed out.",
+    language: "Language",
+  },
+};
+
+export default function Home() {
+  const [account, setAccount] = useState<Account | null>(null);
+  const [message, setMessage] = useState("");
+  const [mode, setMode] = useState<"signup" | "login">("signup");
+  const [roleType, setRoleType] = useState<"instituteur" | "professeur">("instituteur");
+  const [language, setLanguage] = useState<Language>("fr");
+  const text = translations[language];
+
+  useEffect(() => {
+    const savedLanguage = window.localStorage.getItem("pedago-language");
+    if (savedLanguage === "fr" || savedLanguage === "ar" || savedLanguage === "en") {
+      setLanguage(savedLanguage);
+    }
+    void loadAccount();
+  }, []);
+
+  function changeLanguage(value: Language) {
+    setLanguage(value);
+    window.localStorage.setItem("pedago-language", value);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    const form = new FormData(event.currentTarget);
+    const data = Object.fromEntries(form.entries());
+    if (typeof data.referral_code === "string" && !data.referral_code.trim()) {
+      delete data.referral_code;
+    }
+    const response = await fetch(`${api}/api/auth/${mode}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      setMessage(error.detail ?? text.registrationError);
+      return;
+    }
+    await loadAccount();
+  }
+
+  async function loadAccount() {
+    try {
+      const response = await fetch(`${api}/api/account`, { credentials: "include" });
+      if (response.status === 401) return;
+      if (!response.ok) {
+        setMessage(text.accountError);
+        return;
+      }
+      setAccount(await response.json());
+    } catch {
+      setMessage(text.connectionError);
+    }
+  }
+
+  async function logout() {
+    await fetch(`${api}/api/auth/logout`, { method: "POST", credentials: "include" });
+    setAccount(null);
+    setMessage(text.logoutMessage);
+  }
+
+  return (
+    <main className="shell" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
+      <header className="top"><div className="brand-mark">م</div><div><strong>{text.brand}</strong><small>{text.tagline}</small></div><label className="language-picker">{text.language}<select aria-label={text.language} value={language} onChange={(event) => changeLanguage(event.target.value as Language)}><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select></label><span className="secure">{text.privacy}</span></header>
+      <section className="hero">
+        <p className="eyebrow">{text.eyebrow}</p>
+        <h1>{text.headline} <em>{text.headlineEmphasis}</em></h1>
+        <p className="lead">{text.lead}</p>
+      </section>
+      {account ? (
+        <section className="card account" aria-live="polite">
+          <div className="card-head"><div><p className="eyebrow">{text.account}</p><h2>{text.welcome}, {account.user.display_name}</h2></div><button className="quiet" onClick={logout}>{text.logout}</button></div>
+          <div className="stats">
+            <div><small>{text.balance}</small><strong>{account.credits_remaining}</strong></div>
+            <div><small>{text.subscription}</small><strong>{account.subscription_status}</strong></div>
+            <div><small>{text.referrals}</small><strong>{account.referrals_qualified}</strong></div>
+          </div>
+          <p>{text.role}: {account.user.role_type === "instituteur" ? text.teacher : text.professor} · {account.user.cycle} · {account.user.grade} · {account.user.subject}</p>
+          <div className="referral">{text.invitation} <code>{account.referral_code}</code><span>{text.pending}: {account.referrals_pending}</span></div>
+        </section>
+      ) : (
+        <section className="card form-card">
+          <div className="card-head"><div><p className="eyebrow">{mode === "signup" ? text.startFree : text.welcomeBack}</p><h2>{mode === "signup" ? text.createSpace : text.login}</h2></div><span className="steps">{text.secureAccount}</span></div>
+          <form onSubmit={submit}>
+            {mode === "signup" && <>
+              <label>{text.displayName}<input name="display_name" required minLength={2} placeholder={text.displayNamePlaceholder} /></label>
+              <label>{text.role}<select name="role_type" required value={roleType} onChange={(event) => setRoleType(event.target.value as "instituteur" | "professeur")}><option value="instituteur">{text.teacher}</option><option value="professeur">{text.professor}</option></select></label>
+              <div className="row"><label>{text.cycle}<select name="cycle" required key={roleType} defaultValue={roleType === "instituteur" ? "primary" : "middle"}>{roleType === "instituteur" ? <option value="primary">{text.primary}</option> : <><option value="middle">{text.middle}</option><option value="secondary">{text.secondary}</option><option value="university">{text.university}</option></>}</select></label><label>{text.grade}<input name="grade" required placeholder={text.gradePlaceholder} /></label></div>
+              <input type="hidden" name="preferred_language" value={language} />
+              <div className="row"><label>{text.subject}<input name="subject" required placeholder={text.subjectPlaceholder} /></label></div>
+              <label>{text.referralCode}<input name="referral_code" /></label>
+            </>}
+            <label>{text.email}<input name="email" type="email" autoComplete="email" required /></label>
+            <label>{text.password}<input name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={mode === "signup" ? 12 : 1} required />{mode === "signup" && <small className="hint">{text.passwordHint}</small>}</label>
+            {message && <p className="error" role="alert">{message}</p>}
+            <button className="primary" type="submit">{mode === "signup" ? text.createAccount : text.signIn} <span>←</span></button>
+          </form>
+          <button className="switch" onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setMessage(""); }}>{mode === "signup" ? text.haveAccount : text.needAccount}</button>
+        </section>
+      )}
+      <footer>{text.footer}</footer>
+    </main>
+  );
+}

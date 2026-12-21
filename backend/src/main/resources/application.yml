@@ -1,0 +1,46 @@
+server:
+  port: ${PORT:8085}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: pedago-spring
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/pedago}
+    username: ${SPRING_DATASOURCE_USERNAME:pedago}
+    password: ${SPRING_DATASOURCE_PASSWORD:pedago}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:false}
+          starttls:
+            enable: ${SMTP_STARTTLS:true}
+
+app:
+  environment: ${APP_ENV:development}
+  jwt-secret: ${JWT_SECRET:local-development-key-change-before-deployment-32}
+  payment-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:development-webhook-secret-change-me}
+  jwt-minutes: ${JWT_MINUTES:60}
+  cookie-secure: ${COOKIE_SECURE:false}
+  trial-credits: ${TRIAL_CREDITS:50}
+  referral-reward-credits: ${REFERRAL_REWARD_CREDITS:10}
+  referral-reward-cap: ${REFERRAL_REWARD_CAP:50}
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+  mail-from: ${SMTP_FROM:}

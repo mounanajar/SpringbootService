@@ -1,20 +1,27 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useLanguage, type Language } from "../../lib/language";
 
-type Question = { prompt: string; points: number; correction: string };
-type Draft = { id: string; title: string; content: string; language: string; version: number };
 type Citation = { title: string; citation: string | null; source_trust: string; confidence: number };
 type Profile = { user: { cycle: string; grade: string; subject: string; preferred_language: string }; credits_remaining: number };
-type DraftTask = "explanation" | "activity" | "assessment";
+type DraftTask = "conversation" | "explanation" | "activity" | "assessment";
+type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  responseId?: string;
+  intent?: DraftTask;
+  references?: Citation[];
+  grounded?: boolean;
+};
 
 const copy: Record<Language, Record<string, string>> = {
   fr: {
     loginRequired: "Connectez-vous pour continuer.", intro: "Votre atelier pédagogique avec l'IA", title: "Créons ensemble",
     description: "Décrivez votre idée, obtenez une première proposition de l'IA, puis demandez-lui des modifications avant d'enregistrer votre version.",
     whatToday: "Que voulez-vous préparer ?", units: "crédits", draftType: "Votre objectif",
+    conversation: "Conversation libre", conversationHint: "Échangez directement avec l'assistant",
     explanation: "Explication pédagogique", activity: "Exercices et activités", assessment: "Examen ou évaluation",
     explanationHint: "Expliquer une notion pas à pas", activityHint: "Créer des exercices avec corrigé", assessmentHint: "Générer un sujet et son barème",
     yourProfile: "Votre contexte pédagogique", profileMissing: "Complétez votre niveau et votre matière dans votre compte.",
@@ -37,11 +44,18 @@ const copy: Record<Language, Record<string, string>> = {
     connectionError: "Impossible de joindre le serveur.", saveFailed: "Impossible d'enregistrer la version.",
     versionSaved: "Version v{version} enregistrée dans votre bibliothèque privée.", exportFailed: "Impossible d'exporter en DOCX.",
     variantFailed: "Impossible de créer les variantes.", variantsCreated: "{count} variantes avec un ordre différent des questions ont été créées ; vérifiez leur équivalence.",
+    chatHeading: "Discutez avec votre assistant pédagogique", chatPlaceholder: "Expliquez ce que vous voulez préparer ou demandez une modification…",
+    sendMessage: "Envoyer", teacherLabel: "Vous", assistantLabel: "Assistant IA", chatWelcome: "Bonjour ! Que souhaitez-vous expliquer, préparer ou évaluer aujourd'hui ?",
+    chatSources: "Références du programme tunisien", sourceGrounded: "Réponse appuyée sur les références retrouvées pour votre niveau et votre matière.",
+    sourceUnavailable: "Aucune référence du programme tunisien n'a été indexée pour cette demande. L'assistant ne peut donc pas confirmer l'alignement officiel.",
+    saveAnswer: "Enregistrer dans ma bibliothèque", answerSaved: "Réponse enregistrée dans votre bibliothèque.", saveAnswerFailed: "Impossible d'enregistrer la réponse.",
+    startExplanation: "Explique une notion", startExercises: "Propose des exercices", startAssessment: "Prépare une évaluation",
   },
   ar: {
     loginRequired: "سجّل الدخول أولاً للمتابعة.", intro: "ورشتك التربوية بالتعاون مع الذكاء الاصطناعي", title: "لنُنشئ المحتوى معاً",
     description: "اشرح فكرتك، واحصل على اقتراح أولي من الذكاء الاصطناعي، ثم اطلب تعديله قبل حفظ نسختك.",
     whatToday: "ماذا تريد أن تُحضّر؟", units: "وحدة", draftType: "هدفك",
+    conversation: "محادثة مفتوحة", conversationHint: "تواصل مباشرة مع المساعد",
     explanation: "شرح تربوي", activity: "تمارين وأنشطة", assessment: "اختبار أو تقييم",
     explanationHint: "شرح مفهوم خطوة بخطوة", activityHint: "إنشاء تمارين مع الإصلاح", assessmentHint: "إعداد اختبار وسلم تقييم",
     yourProfile: "سياقك التربوي", profileMissing: "أكمل المستوى والمادة في صفحة حسابك.",
@@ -64,11 +78,18 @@ const copy: Record<Language, Record<string, string>> = {
     connectionError: "تعذّر الاتصال بالخادم.", saveFailed: "لم يتم حفظ النسخة.",
     versionSaved: "حُفظت نسخة v{version} في مكتبتك الخاصة.", exportFailed: "تعذّر تصدير DOCX.",
     variantFailed: "تعذّر إنشاء النسخ المتكافئة.", variantsCreated: "أُنشئت {count} نسخ بترتيب أسئلة مختلف؛ راجع تكافؤها قبل اعتمادها.",
+    chatHeading: "تحدّث مع المساعد التربوي", chatPlaceholder: "اشرح ما تريد تحضيره أو اطلب تعديل مسودة…",
+    sendMessage: "إرسال", teacherLabel: "أنت", assistantLabel: "مساعد الذكاء الاصطناعي", chatWelcome: "مرحباً! ماذا تريد أن نشرح أو نُحضّر أو نُقيّم اليوم؟",
+    chatSources: "مراجع البرنامج التونسي", sourceGrounded: "الإجابة مستندة إلى المراجع المتاحة لمستواك ومادتك.",
+    sourceUnavailable: "لم تُفهرس مراجع من البرنامج التونسي لهذا الطلب؛ لذلك لا يمكن للمساعد تأكيد المطابقة الرسمية.",
+    saveAnswer: "حفظ في مكتبتي", answerSaved: "حُفظت الإجابة في مكتبتك.", saveAnswerFailed: "تعذّر حفظ الإجابة.",
+    startExplanation: "اشرح مفهوماً", startExercises: "اقترح تمارين", startAssessment: "حضّر تقييماً",
   },
   en: {
     loginRequired: "Sign in first to continue.", intro: "Your AI-assisted teaching studio", title: "Create it together",
     description: "Describe what you need, get an AI-generated first draft, then ask for changes before saving your version.",
     whatToday: "What would you like to create?", units: "credits", draftType: "Choose your goal",
+    conversation: "Open conversation", conversationHint: "Talk directly with the assistant",
     explanation: "Teaching explanation", activity: "Exercises and activities", assessment: "Exam or assessment",
     explanationHint: "Explain a concept step by step", activityHint: "Create exercises with answers", assessmentHint: "Generate an exam and marking rubric",
     yourProfile: "Your teaching context", profileMissing: "Add your grade and subject in your account.",
@@ -91,6 +112,12 @@ const copy: Record<Language, Record<string, string>> = {
     connectionError: "Could not connect to the server.", saveFailed: "Could not save the version.",
     versionSaved: "Version v{version} saved to your private library.", exportFailed: "Could not export DOCX.",
     variantFailed: "Could not create variants.", variantsCreated: "{count} variants with reordered questions were created; check equivalence before using them.",
+    chatHeading: "Chat with your teaching assistant", chatPlaceholder: "Tell it what you want to prepare or ask it to revise something…",
+    sendMessage: "Send", teacherLabel: "You", assistantLabel: "AI assistant", chatWelcome: "Hello! What would you like to explain, prepare, or assess today?",
+    chatSources: "Tunisian curriculum references", sourceGrounded: "This answer uses references found for your grade and subject.",
+    sourceUnavailable: "No Tunisian curriculum references are indexed for this request, so official alignment cannot be confirmed.",
+    saveAnswer: "Save to my library", answerSaved: "Answer saved to your library.", saveAnswerFailed: "Could not save the answer.",
+    startExplanation: "Explain a concept", startExercises: "Suggest exercises", startAssessment: "Prepare an assessment",
   },
 };
 
@@ -99,27 +126,84 @@ export default function WorkspacePage() {
   const text = copy[uiLanguage];
   const [profile, setProfile] = useState<Profile | null>(null);
   const [task, setTask] = useState<DraftTask>("explanation");
-  const [topic, setTopic] = useState("");
-  const [objectives, setObjectives] = useState("");
-  const [minutes, setMinutes] = useState(50);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [savedResponses, setSavedResponses] = useState<string[]>([]);
   const [language, setLanguage] = useState<Language>("fr");
-  const [examTrack, setExamTrack] = useState("none");
-  const [totalPoints, setTotalPoints] = useState(20);
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [exportId, setExportId] = useState("");
-  const [citations, setCitations] = useState<Citation[]>([]);
-  const [concoursWarning, setConcoursWarning] = useState<string | null>(null);
-  const [edited, setEdited] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [refinementInstruction, setRefinementInstruction] = useState("");
-  const pointsSum = useMemo(() => questions.reduce((sum, question) => sum + Number(question.points || 0), 0), [questions]);
   const taskOptions: { id: DraftTask; icon: string; title: string; hint: string }[] = [
+    { id: "conversation", icon: "↔", title: text.conversation, hint: text.conversationHint },
     { id: "explanation", icon: "▤", title: text.explanation, hint: text.explanationHint },
     { id: "activity", icon: "✦", title: text.activity, hint: text.activityHint },
     { id: "assessment", icon: "✓", title: text.assessment, hint: text.assessmentHint },
   ];
+
+  async function sendChat(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const content = chatInput.trim();
+    if (!content || chatSending) return;
+    const teacherMessage: ChatMessage = { role: "user", content };
+    const history = [...chatMessages.slice(-10), teacherMessage];
+    setChatSending(true);
+    setChatError("");
+    try {
+      const idempotencyKey = crypto.randomUUID();
+      const response = await fetch(`${api}/api/agent/chat`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          messages: history.map(({ role, content: messageContent }) => ({ role, content: messageContent })),
+          intent: task,
+          language,
+          idempotency_key: idempotencyKey,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : text.draftFailed);
+      setChatMessages([
+        ...history,
+        {
+          role: "assistant",
+          content: result.answer,
+          responseId: result.response_id,
+          intent: task,
+          references: result.references ?? [],
+          grounded: result.curriculum_grounded,
+        },
+      ]);
+      setChatInput("");
+      await refreshCredits();
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : text.connectionError);
+    } finally {
+      setChatSending(false);
+    }
+  }
+
+  async function saveChatAnswer(answer: ChatMessage) {
+    const responseId = answer.responseId;
+    if (!responseId || savedResponses.includes(responseId)) return;
+    const answerIndex = chatMessages.indexOf(answer);
+    const title = chatMessages[answerIndex - 1]?.content.slice(0, 120) ?? text.chatHeading;
+    const response = await fetch(`${api}/api/library`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        document_type: answer.intent === "conversation" ? "explanation" : answer.intent ?? "explanation",
+        language,
+        content: answer.content,
+      }),
+    });
+    if (!response.ok) {
+      setChatError(text.saveAnswerFailed);
+      return;
+    }
+    setSavedResponses((current) => [...current, responseId]);
+  }
 
   useEffect(() => {
     fetch(`${api}/api/account`, { credentials: "include" })
@@ -128,211 +212,109 @@ export default function WorkspacePage() {
         const value = await response.json();
         setProfile(value);
       })
-      .catch(() => setMessage(text.loginRequired));
+      .catch(() => setChatError(text.loginRequired));
   }, [text.loginRequired]);
 
   useEffect(() => setLanguage(uiLanguage), [uiLanguage]);
-
-  function updateQuestion(index: number, field: keyof Question, value: string) {
-    setQuestions((current) => current.map((item, position) => position === index
-      ? { ...item, [field]: field === "points" ? Number(value) : value }
-      : item));
-  }
-
-  async function generate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage("");
-    if (task === "assessment" && questions.length > 0
-      && Math.round(pointsSum * 100) !== Math.round(totalPoints * 100)) {
-      setMessage(text.pointsMismatch.replace("{sum}", String(pointsSum)).replace("{total}", String(totalPoints)));
-      return;
-    }
-    if (task === "assessment" && questions.some((question) => !question.prompt.trim())) {
-      setMessage(text.fillQuestions);
-      return;
-    }
-    setBusy(true);
-    try {
-      const request = {
-        task, topic, objectives: objectives.split("\n").map((item) => item.trim()).filter(Boolean),
-        duration_minutes: minutes, language, exam_track: task === "assessment" ? examTrack : "none",
-        total_points: totalPoints, idempotency_key: crypto.randomUUID(),
-        ...(task === "assessment" && questions.length > 0 ? {
-          assessment_draft: { title: topic, language, questions, total_points: totalPoints },
-        } : {}),
-      };
-      const response = await fetch(`${api}/api/agent/draft`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": request.idempotency_key },
-        body: JSON.stringify(request),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : text.draftFailed);
-      setDraft(result.document);
-      setExportId(result.document.id);
-      setCitations(result.citations ?? []);
-      setConcoursWarning(result.concours_warning ?? null);
-      setEdited(result.document.content);
-      setRefinementInstruction("");
-      setMessage(text.aiGenerated);
-      await refreshCredits();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : text.connectionError);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function refreshCredits() {
     const response = await fetch(`${api}/api/account`, { credentials: "include" });
     if (response.ok) setProfile(await response.json());
   }
 
-  async function saveVersion() {
-    if (!draft) return;
-    const response = await fetch(`${api}/api/library/${draft.id}/versions`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: edited, reason: "Teacher-edited workspace draft" }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      setMessage(typeof result.detail === "string" ? result.detail : text.saveFailed);
-      return;
-    }
-    setExportId(result.id);
-    setDraft((current) => current ? { ...current, version: result.version } : current);
-    setMessage(text.versionSaved.replace("{version}", String(result.version)));
-  }
-
-  async function refineDraft() {
-    if (!draft || refinementInstruction.trim().length < 3) return;
-    setBusy(true);
-    setMessage("");
-    const idempotencyKey = crypto.randomUUID();
-    try {
-      const response = await fetch(`${api}/api/agent/refine`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
-          document_id: draft.id,
-          current_content: edited,
-          instruction: refinementInstruction.trim(),
-          language,
-          idempotency_key: idempotencyKey,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : text.draftFailed);
-      setEdited(result.content);
-      setExportId(result.document.id);
-      setDraft((current) => current ? { ...current, version: result.document.version } : current);
-      setRefinementInstruction("");
-      setMessage(text.revisionSaved.replace("{version}", String(result.document.version)));
-      await refreshCredits();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : text.connectionError);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function exportDocx() {
-    if (!draft) return;
-    const response = await fetch(`${api}/api/library/${exportId || draft.id}/export.docx`, { credentials: "include" });
-    if (!response.ok) {
-      setMessage(text.exportFailed);
-      return;
-    }
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${draft.title}.docx`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function createVariants() {
-    if (!draft || task !== "assessment") return;
-    setMessage("");
-    const key = crypto.randomUUID();
-    const response = await fetch(`${api}/api/agent/assessment/variants?count=3`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-      body: JSON.stringify({ title: topic, language, questions, total_points: totalPoints }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      setMessage(result.detail ?? text.variantFailed);
-      return;
-    }
-    setMessage(text.variantsCreated.replace("{count}", String(result.variants.length)));
-    await refreshCredits();
-  }
-
   return (
     <main className="page-wrap" lang={uiLanguage} dir={uiLanguage === "ar" ? "rtl" : "ltr"}>
-      <section className="page-intro"><p className="eyebrow">{text.intro}</p><h1>{text.title}</h1><p>{text.description}</p></section>
-      <div className="workspace-grid">
-        <form className="card workspace-form" onSubmit={generate}>
-          <div className="form-top"><div><p className="eyebrow">{text.draftType}</p><h2>{text.whatToday}</h2></div><span className="credit-pill">{profile?.credits_remaining ?? "—"} {text.units}</span></div>
-          <div className="profile-context">
-            <span>{text.yourProfile}</span>
-            <strong>{profile?.user ? `${profile.user.grade} · ${profile.user.subject}` : text.profileMissing}</strong>
+      <section className="page-intro">
+        <p className="eyebrow">{text.intro}</p>
+        <h1>{text.title}</h1>
+        <p>{text.description}</p>
+      </section>
+      <section className="card ai-chat">
+        <header className="ai-chat-header">
+          <div>
+            <p className="eyebrow">{text.yourProfile}</p>
+            <h2>{text.chatHeading}</h2>
+            <p>{profile?.user ? `${profile.user.grade} · ${profile.user.subject}` : text.profileMissing}</p>
           </div>
-          <div className="task-options" role="group" aria-label={text.draftType}>
-            {taskOptions.map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                className={`task-option${task === option.id ? " selected" : ""}`}
-                aria-pressed={task === option.id}
-                onClick={() => setTask(option.id)}
-              >
-                <span className="task-option-icon" aria-hidden="true">{option.icon}</span>
-                <span className="task-option-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
-              </button>
-            ))}
-          </div>
-          <label>{text.topic}<input value={topic} onChange={(event) => setTopic(event.target.value)} required minLength={2} placeholder={text.topicPlaceholder} /></label>
-          <label>{text.objectives}<textarea value={objectives} onChange={(event) => setObjectives(event.target.value)} rows={3} placeholder={text.objectivePlaceholder} /></label>
-          {task !== "assessment" && <label>{text.duration}<input type="number" min={10} max={240} value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} /></label>}
-          {task === "assessment" && <>
-            <label>{text.examTrack}<select value={examTrack} onChange={(event) => setExamTrack(event.target.value)}><option value="none">{text.noSimulation}</option><option value="sixieme_concours">{text.sixth}</option><option value="neuvieme_base">{text.ninth}</option><option value="bac">{text.bac}</option></select></label>
-            <label>{text.totalPoints}<input type="number" min={1} value={totalPoints} onChange={(event) => setTotalPoints(Number(event.target.value))} /></label>
-            <div className="question-editor"><div className="form-top"><h3>{text.questionsRubric}</h3>{questions.length > 0 && <span>{pointsSum} / {totalPoints}</span>}</div>
-              <small className="muted">{text.questionSeedHelp}</small>
-              {questions.map((question, index) => <div className="question-row" key={index}>
-                <label>{text.question} {index + 1}<textarea value={question.prompt} onChange={(event) => updateQuestion(index, "prompt", event.target.value)} rows={2} /></label>
-                <div className="row"><label>{text.points}<input type="number" min={0} step="0.25" value={question.points} onChange={(event) => updateQuestion(index, "points", event.target.value)} /></label><label>{text.correction}<input value={question.correction} onChange={(event) => updateQuestion(index, "correction", event.target.value)} /></label></div>
-                <button type="button" className="text-button" onClick={() => setQuestions((items) => items.filter((_, position) => position !== index))}>{text.deleteQuestion}</button>
-              </div>)}
-              <button type="button" className="secondary-button" onClick={() => setQuestions((items) => [...items, { prompt: "", points: items.length === 0 ? totalPoints : 0, correction: "" }])}>{text.addQuestion}</button>
+          <span className="credit-pill">{profile?.credits_remaining ?? "—"} {text.units}</span>
+        </header>
+        <div className="task-options" role="group" aria-label={text.draftType}>
+          {taskOptions.map((option) => (
+            <button
+              type="button"
+              key={option.id}
+              className={`task-option${task === option.id ? " selected" : ""}`}
+              aria-pressed={task === option.id}
+              onClick={() => setTask(option.id)}
+            >
+              <span className="task-option-icon" aria-hidden="true">{option.icon}</span>
+              <span className="task-option-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
+            </button>
+          ))}
+        </div>
+        <div className="ai-chat-messages" aria-live="polite">
+          {chatMessages.length === 0 && (
+            <div className="ai-chat-empty">
+              <span className="empty-icon" aria-hidden="true">✦</span>
+              <p>{text.chatWelcome}</p>
             </div>
-          </>}
-          <label>{text.draftLanguage}<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select></label>
-          {message && <p className="notice" role="status">{message}</p>}
-          <button className="primary" disabled={busy}>{busy ? text.preparing : text.createDraft}</button>
-          <small className="muted">{text.privacy}</small>
+          )}
+          {chatMessages.map((chatMessage, index) => (
+            <article className={`chat-message ${chatMessage.role}`} key={chatMessage.responseId ?? `${chatMessage.role}-${index}`}>
+              <strong>{chatMessage.role === "user" ? text.teacherLabel : text.assistantLabel}</strong>
+              <div className="chat-message-content">{chatMessage.content}</div>
+              {chatMessage.role === "assistant" && (
+                <>
+                  {chatMessage.grounded && chatMessage.references && chatMessage.references.length > 0 ? (
+                    <aside className="chat-references">
+                      <strong>{text.chatSources}</strong>
+                      {chatMessage.references.map((reference, referenceIndex) => (
+                        <p key={`${reference.title}-${referenceIndex}`}>
+                          {reference.citation
+                            ? <a href={reference.citation} target="_blank" rel="noreferrer">{reference.title}</a>
+                            : reference.title}
+                          {" · "}{reference.source_trust}
+                        </p>
+                      ))}
+                      <small>{text.sourceGrounded}</small>
+                    </aside>
+                  ) : <p className="chat-source-warning">{text.sourceUnavailable}</p>}
+                  {chatMessage.responseId && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={savedResponses.includes(chatMessage.responseId)}
+                      onClick={() => void saveChatAnswer(chatMessage)}
+                    >
+                      {savedResponses.includes(chatMessage.responseId) ? text.answerSaved : text.saveAnswer}
+                    </button>
+                  )}
+                </>
+              )}
+            </article>
+          ))}
+          {chatSending && <p className="chat-pending">{text.preparing}</p>}
+        </div>
+        <form className="ai-chat-composer" onSubmit={sendChat}>
+          <label htmlFor="ai-chat-input">{text.chatHeading}</label>
+          <textarea
+            id="ai-chat-input"
+            value={chatInput}
+            onChange={(event) => setChatInput(event.target.value)}
+            rows={3}
+            maxLength={4000}
+            placeholder={text.chatPlaceholder}
+            required
+          />
+          {chatError && <p className="error" role="alert">{chatError}</p>}
+          <div className="ai-chat-footer">
+            <small className="muted">{text.privacy}</small>
+            <button className="primary" type="submit" disabled={chatSending || !chatInput.trim()}>
+              {chatSending ? text.preparing : text.sendMessage}
+            </button>
+          </div>
         </form>
-        <section className="card output-card">
-          {!draft ? <div className="empty-output"><div className="empty-icon">✦</div><h2>{text.draftAppears}</h2><p>{text.reviewNote}</p></div> : <>
-            <div className="form-top"><div><p className="eyebrow">{text.editable} · v{draft.version}</p><h2>{draft.title}</h2></div><button className="quiet" onClick={() => window.print()}>{text.print}</button></div>
-            <textarea className="draft-editor" value={edited} onChange={(event) => setEdited(event.target.value)} rows={24} aria-label={text.editor} />
-            <div className="refinement-panel">
-              <label>{text.refineLabel}<textarea value={refinementInstruction} onChange={(event) => setRefinementInstruction(event.target.value)} rows={3} maxLength={2000} placeholder={text.refinePlaceholder} /></label>
-              <button className="secondary-button" type="button" disabled={busy || refinementInstruction.trim().length < 3} onClick={refineDraft}>{busy ? text.refining : text.refineAction}</button>
-            </div>
-            {concoursWarning && <p className="notice">{concoursWarning}</p>}
-            {citations.length > 0 && <aside className="citation-box"><strong>{text.references}</strong>{citations.map((citation, index) => <p key={`${citation.title}-${index}`}>{citation.citation ? <a href={citation.citation} target="_blank" rel="noreferrer">{citation.title}</a> : citation.title} · {text.retrievalConfidence} {citation.confidence} · {citation.source_trust}</p>)}</aside>}
-            <div className="output-actions"><button className="primary" onClick={saveVersion}>{text.saveVersion}</button><button className="secondary-button" onClick={exportDocx}>{text.export}</button>{task === "assessment" && <button className="secondary-button" onClick={createVariants}>{text.createVariants}</button>}</div>
-          </>}
-        </section>
-      </div>
+      </section>
     </main>
   );
 }

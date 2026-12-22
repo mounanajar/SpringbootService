@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "../../lib/api";
 import { useLanguage, type Language } from "../../lib/language";
 const statuses = ["new", "in_review", "resolved", "spam"] as const;
@@ -178,6 +179,7 @@ export default function AdminPage() {
       <p className="eyebrow">{text.protected}</p>
       <h1>{text.title}</h1>
       <p>{text.description}</p>
+      <Link className="secondary-button" href="/admin/curriculum">{language === "fr" ? "Gérer les sources du programme" : language === "ar" ? "إدارة مصادر البرنامج" : "Manage curriculum sources"}</Link>
     </section>
     {message && <p className="notice" role="status">{message}</p>}
     <div className="admin-toolbar card">

@@ -43,7 +43,7 @@ app:
   referral-reward-credits: ${REFERRAL_REWARD_CREDITS:10}
   referral-reward-cap: ${REFERRAL_REWARD_CAP:50}
   frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
-  openai:
-    api-key: ${OPENAI_API_KEY:}
-    model: ${OPENAI_MODEL:gpt-4o-mini}
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
   mail-from: ${SMTP_FROM:}

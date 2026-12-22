@@ -29,19 +29,22 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tn.pedago.model.Subscription;
+import tn.pedago.model.AgentChatTurn;
 import tn.pedago.model.CurriculumSource;
 import tn.pedago.model.TeacherDocument;
 import tn.pedago.model.UsageLedger;
 import tn.pedago.model.UserAccount;
 import tn.pedago.repository.SubscriptionRepository;
+import tn.pedago.repository.AgentChatTurnRepository;
 import tn.pedago.repository.CurriculumSourceRepository;
 import tn.pedago.repository.TeacherDocumentRepository;
 import tn.pedago.repository.UsageLedgerRepository;
 import tn.pedago.service.CurrentUserService;
-import tn.pedago.service.OpenAiDraftService;
+import tn.pedago.service.GeminiDraftService;
 import tn.pedago.service.RateLimitService;
 import tn.pedago.service.ReferralQualificationService;
 import tn.pedago.web.ApiDtos.AgentDraftRequest;
+import tn.pedago.web.ApiDtos.AgentChatRequest;
 import tn.pedago.web.ApiDtos.AgentRefineRequest;
 import tn.pedago.web.ApiDtos.AssessmentDraft;
 import tn.pedago.web.ApiDtos.DocumentResponse;
@@ -60,13 +63,15 @@ public class AgentController {
     private final RateLimitService rateLimits;
     private final CurriculumSourceRepository curriculumSources;
     private final ReferralQualificationService referralQualification;
-    private final OpenAiDraftService aiDraftService;
+    private final GeminiDraftService aiDraftService;
+    private final AgentChatTurnRepository chatTurns;
 
     public AgentController(
             CurrentUserService currentUser, SubscriptionRepository subscriptions,
             TeacherDocumentRepository documents, UsageLedgerRepository ledger, ObjectMapper objectMapper,
             RateLimitService rateLimits, CurriculumSourceRepository curriculumSources,
-            ReferralQualificationService referralQualification, OpenAiDraftService aiDraftService) {
+            ReferralQualificationService referralQualification, GeminiDraftService aiDraftService,
+            AgentChatTurnRepository chatTurns) {
         this.currentUser = currentUser;
         this.subscriptions = subscriptions;
         this.documents = documents;
@@ -76,6 +81,117 @@ public class AgentController {
         this.curriculumSources = curriculumSources;
         this.referralQualification = referralQualification;
         this.aiDraftService = aiDraftService;
+        this.chatTurns = chatTurns;
+    }
+
+    @PostMapping("/chat")
+    @Transactional
+    public Map<String, Object> chat(
+            @Valid @RequestBody AgentChatRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String header,
+            HttpServletRequest servletRequest,
+            Authentication authentication) {
+        UserAccount user = currentUser.require(authentication);
+        enforceLimit(servletRequest, "agent-chat", 30, 3600);
+        checkIdempotencyHeader(header, request.idempotencyKey());
+        validateChatHistory(request);
+        String hash = fingerprint(request);
+        AgentChatTurn existing = chatTurns.findByUserIdAndRequestKey(user.id, request.idempotencyKey())
+                .orElse(null);
+        if (existing != null) return chatResponse(existing, hash);
+
+        Subscription subscription = subscriptions.lockByUserId(user.id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subscription not found"));
+        existing = chatTurns.findByUserIdAndRequestKey(user.id, request.idempotencyKey()).orElse(null);
+        if (existing != null) return chatResponse(existing, hash);
+        ensureCanGenerate(subscription);
+        if (subscription.creditsRemaining < 1) {
+            throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "Insufficient credits");
+        }
+
+        String curriculumQuery = request.messages().stream()
+                .filter(message -> "user".equals(message.role()))
+                .map(tn.pedago.web.ApiDtos.AgentChatMessage::content)
+                .collect(java.util.stream.Collectors.joining(" "));
+        List<Map<String, Object>> references = findChatReferences(curriculumQuery, request.language(), user);
+        String answer = aiDraftService.chat(request.messages(), request.intent(), request.language(), user, references);
+
+        AgentChatTurn turn = new AgentChatTurn();
+        turn.id = UUID.randomUUID();
+        turn.userId = user.id;
+        turn.requestKey = request.idempotencyKey();
+        turn.requestHash = hash;
+        turn.responseContent = answer;
+        turn.referencesJson = writeJson(references);
+        turn.createdAt = Instant.now();
+        chatTurns.save(turn);
+        String ledgerKey = "ai-chat-" + fingerprint(request.idempotencyKey());
+        spendCredit(subscription, user.id, 1, "AI teaching conversation", ledgerKey, true);
+        referralQualification.qualifyIfEligible(user);
+        return chatResponse(turn, hash);
+    }
+
+    private void validateChatHistory(AgentChatRequest request) {
+        List<tn.pedago.web.ApiDtos.AgentChatMessage> messages = request.messages();
+        if (!"user".equals(messages.getLast().role()) || messages.size() % 2 == 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "A chat turn must end with a teacher message");
+        }
+        for (int index = 0; index < messages.size(); index++) {
+            String expectedRole = index % 2 == 0 ? "user" : "assistant";
+            if (!expectedRole.equals(messages.get(index).role())) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Chat messages must alternate teacher and assistant");
+            }
+        }
+    }
+
+    private List<Map<String, Object>> findChatReferences(String query, String language, UserAccount user) {
+        List<CurriculumSource> candidates = curriculumSources
+                .findTop5000ByCountryAndCycleAndGradeAndSubjectAndLanguageAndAccessScopeAndExamTrackInOrderByCreatedAtDesc(
+                        "TN", user.cycle, user.grade, user.subject, language, "public", List.of("none"));
+        Set<String> terms = tokenize(query);
+        return candidates.stream()
+                .map(source -> {
+                    Set<String> sourceTerms = tokenize(source.title + " " + source.body);
+                    long matches = terms.stream().filter(sourceTerms::contains).count();
+                    if (matches == 0) return null;
+                    double confidence = Math.min(0.99,
+                            Math.round(matches / (double) Math.max(terms.size(), 1) * 100.0) / 100.0);
+                    return Map.<String, Object>of(
+                            "title", source.title,
+                            "excerpt", source.body.substring(0, Math.min(1800, source.body.length())),
+                            "citation", source.citationUrl == null ? "" : source.citationUrl,
+                            "source_trust", source.sourceTrust,
+                            "confidence", confidence);
+                })
+                .filter(java.util.Objects::nonNull)
+                .sorted(java.util.Comparator.comparingDouble(item -> -((Number) item.get("confidence")).doubleValue()))
+                .limit(5)
+                .toList();
+    }
+
+    private Map<String, Object> chatResponse(AgentChatTurn turn, String requestHash) {
+        if (!requestHash.equals(turn.requestHash)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different chat turn");
+        }
+        try {
+            List<Map<String, Object>> references = objectMapper.readValue(
+                    turn.referencesJson, new com.fasterxml.jackson.core.type.TypeReference<>() {});
+            return Map.of(
+                    "response_id", turn.id,
+                    "answer", turn.responseContent,
+                    "references", references,
+                    "curriculum_grounded", !references.isEmpty());
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored AI conversation references are invalid", exception);
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode AI conversation references", exception);
+        }
     }
 
     private List<Map<String, Object>> findCitations(AgentDraftRequest request, UserAccount user) {
@@ -166,7 +282,7 @@ public class AgentController {
         document.original = true;
         document.requestKey = request.idempotencyKey();
         document.requestHash = hash;
-        document.generationMode = "openai";
+        document.generationMode = "gemini";
         document.createdAt = Instant.now();
         documents.save(document);
         spendCredit(subscription, user.id, 1, "agent draft: " + type, "agent-" + request.idempotencyKey(), true);
@@ -229,7 +345,7 @@ public class AgentController {
         version.changeReason = request.instruction();
         version.requestKey = request.idempotencyKey();
         version.requestHash = hash;
-        version.generationMode = "openai";
+        version.generationMode = "gemini";
         version.createdAt = Instant.now();
         documents.save(version);
         spendCredit(subscription, user.id, 1, "AI draft refinement",

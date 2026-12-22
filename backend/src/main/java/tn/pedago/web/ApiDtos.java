@@ -113,7 +113,7 @@ public final class ApiDtos {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record DocumentCreate(
             @NotBlank @Size(max = 240) String title,
-            @Pattern(regexp = "lesson|activity|assessment|report|notes") String documentType,
+            @Pattern(regexp = "explanation|lesson|activity|assessment|report|notes") String documentType,
             @NotBlank @Pattern(regexp = "ar|fr|en") String language,
             @NotBlank @Size(max = 50_000) String content
     ) {}
@@ -169,6 +169,20 @@ public final class ApiDtos {
             @NotNull UUID documentId,
             @NotBlank @Size(max = 30000) String currentContent,
             @NotBlank @Size(min = 3, max = 2000) String instruction,
+            @NotBlank @Pattern(regexp = "ar|fr|en") String language,
+            @NotBlank @Size(min = 8, max = 128) String idempotencyKey
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AgentChatMessage(
+            @NotBlank @Pattern(regexp = "user|assistant") String role,
+            @NotBlank @Size(max = 4000) String content
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AgentChatRequest(
+            @NotEmpty @Size(max = 12) List<@Valid AgentChatMessage> messages,
+            @NotBlank @Pattern(regexp = "explanation|activity|assessment|conversation") String intent,
             @NotBlank @Pattern(regexp = "ar|fr|en") String language,
             @NotBlank @Size(min = 8, max = 128) String idempotencyKey
     ) {}

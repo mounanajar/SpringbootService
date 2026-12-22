@@ -22,7 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import tn.pedago.service.OpenAiDraftService;
+import tn.pedago.service.GeminiDraftService;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -36,7 +36,7 @@ class ApiFlowTest {
     private MockMvc mvc;
 
     @MockitoBean
-    private OpenAiDraftService aiDraftService;
+    private GeminiDraftService aiDraftService;
 
     @Test
     void openApiDocumentsErrorPayloadsAndSessionAuthentication() throws Exception {
@@ -73,6 +73,8 @@ class ApiFlowTest {
                 .thenReturn("# Fractions\n\nAI-generated teaching draft.");
         when(aiDraftService.refine(anyString(), anyString(), anyString(), anyString(), any()))
                 .thenReturn("# Fractions\n\nAI-revised teaching draft with an example.");
+        when(aiDraftService.chat(any(), anyString(), anyString(), any(), any()))
+                .thenReturn("Let's build this explanation together.");
         String email = "teacher-" + UUID.randomUUID() + "@example.tn";
         String signup = """
                 {
@@ -117,7 +119,7 @@ class ApiFlowTest {
                         .contentType(MediaType.APPLICATION_JSON).content(draft))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.document.document_type", equalTo("explanation")))
-                .andExpect(jsonPath("$.generation_mode", equalTo("openai")))
+                .andExpect(jsonPath("$.generation_mode", equalTo("gemini")))
                 .andReturn();
         String id = com.jayway.jsonpath.JsonPath.read(first.getResponse().getContentAsString(), "$.document.id");
         MvcResult replay = mvc.perform(post("/api/agent/draft")
@@ -153,9 +155,34 @@ class ApiFlowTest {
                 .andReturn();
         org.junit.jupiter.api.Assertions.assertEquals(refinedId,
                 com.jayway.jsonpath.JsonPath.read(refineReplay.getResponse().getContentAsString(), "$.document.id"));
+
+        String chatKey = UUID.randomUUID().toString();
+        String chat = """
+                {
+                  "messages":[{"role":"user","content":"Help me explain fractions to my class"}],
+                  "intent":"explanation",
+                  "language":"en",
+                  "idempotency_key":"%s"
+                }
+                """.formatted(chatKey);
+        MvcResult chatResult = mvc.perform(post("/api/agent/chat")
+                        .cookie(session).header("Idempotency-Key", chatKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(chat))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer", equalTo("Let's build this explanation together.")))
+                .andExpect(jsonPath("$.curriculum_grounded", equalTo(false)))
+                .andReturn();
+        String responseId = com.jayway.jsonpath.JsonPath.read(chatResult.getResponse().getContentAsString(), "$.response_id");
+        MvcResult chatReplay = mvc.perform(post("/api/agent/chat")
+                        .cookie(session).header("Idempotency-Key", chatKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(chat))
+                .andExpect(status().isOk())
+                .andReturn();
+        org.junit.jupiter.api.Assertions.assertEquals(responseId,
+                com.jayway.jsonpath.JsonPath.read(chatReplay.getResponse().getContentAsString(), "$.response_id"));
         mvc.perform(get("/api/account").cookie(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.credits_remaining", equalTo(48)));
+                .andExpect(jsonPath("$.credits_remaining", equalTo(47)));
     }
 
     @Test

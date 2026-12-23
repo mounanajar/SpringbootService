@@ -5,7 +5,9 @@ import Link from "next/link";
 import { api } from "../../lib/api";
 import { useLanguage, type Language } from "../../lib/language";
 const statuses = ["new", "in_review", "resolved", "spam"] as const;
+const categories = ["bug", "pedagogy_error", "feature_request", "ux"] as const;
 type FeedbackStatus = typeof statuses[number];
+type FeedbackCategory = typeof categories[number] | "all";
 type FeedbackItem = {
   id: string;
   email: string;
@@ -27,13 +29,14 @@ const copy: Record<Language, Record<string, string>> = {
     replySent: "Réponse envoyée par e-mail.", mailConnection: "Impossible de joindre le serveur ou le service e-mail.",
     copied: "Adresse e-mail copiée.", copyFailed: "Impossible de copier l'adresse. Vous pouvez la sélectionner et la copier manuellement.",
     filter: "Filtrer par statut", all: "Tous les statuts", refresh: "Actualiser la liste", loading: "Chargement…",
+    categoryFilter: "Filtrer par catégorie", allCategories: "Toutes les catégories",
     maxMessages: "{count} messages (maximum 200)", list: "Liste des commentaires", noMessages: "Aucun message correspondant.",
     details: "Détails du message", visitor: "Visiteur", copyEmail: "Copier l'e-mail", status: "Statut",
     replyByEmail: "Répondre par e-mail", replyPlaceholder: "Saisissez une réponse de 5 000 caractères maximum…",
     sendReply: "Envoyer la réponse", smtp: "L'envoi nécessite une configuration SMTP valide. N'incluez pas de données personnelles d'élèves dans la réponse.",
     chooseMessage: "Sélectionnez un message", chooseHint: "Vous pourrez modifier son statut ou répondre à son auteur.",
     new: "Nouveau", in_review: "En cours d'examen", resolved: "Résolu", spam: "Indésirable",
-    suggestion: "Suggestion", problem: "Problème", billing: "Facturation", other: "Autre",
+    bug: "Bug", pedagogy_error: "Erreur pédagogique", feature_request: "Demande de fonctionnalité", ux: "Expérience utilisateur",
   },
   ar: {
     protected: "إدارة محمية", title: "إدارة الملاحظات",
@@ -45,13 +48,14 @@ const copy: Record<Language, Record<string, string>> = {
     replySent: "أُرسل الرد إلى البريد الإلكتروني.", mailConnection: "تعذّر الاتصال بالخادم أو بخدمة البريد.",
     copied: "نُسخ البريد الإلكتروني.", copyFailed: "تعذّر نسخ البريد. يمكنك تحديده ونسخه يدوياً.",
     filter: "تصفية الحالة", all: "كل الحالات", refresh: "تحديث القائمة", loading: "جارٍ التحميل…",
+    categoryFilter: "تصفية حسب التصنيف", allCategories: "كل التصنيفات",
     maxMessages: "{count} رسالة كحد أقصى 200", list: "قائمة الملاحظات", noMessages: "لا توجد رسائل مطابقة.",
     details: "تفاصيل الرسالة", visitor: "زائر", copyEmail: "نسخ البريد", status: "الحالة",
     replyByEmail: "الرد عبر البريد الإلكتروني", replyPlaceholder: "اكتب رداً لا يتجاوز 5000 حرف…",
     sendReply: "إرسال الرد", smtp: "يتطلب الإرسال إعداد SMTP صالحاً في الخادم. لا تُضمّن بيانات شخصية عن التلاميذ في الرد.",
     chooseMessage: "اختر رسالة", chooseHint: "يمكنك تحديث حالتها أو الرد على صاحبها.",
     new: "جديدة", in_review: "قيد المراجعة", resolved: "تم الحل", spam: "غير مرغوب",
-    suggestion: "اقتراح", problem: "مشكلة", billing: "الفوترة", other: "أخرى",
+    bug: "خلل تقني", pedagogy_error: "خطأ تربوي", feature_request: "طلب ميزة", ux: "تجربة الاستخدام",
   },
   en: {
     protected: "Protected administration", title: "Feedback management",
@@ -63,13 +67,14 @@ const copy: Record<Language, Record<string, string>> = {
     replySent: "Reply sent by email.", mailConnection: "Could not connect to the server or email service.",
     copied: "Email address copied.", copyFailed: "Could not copy the email. Select and copy it manually.",
     filter: "Filter by status", all: "All statuses", refresh: "Refresh list", loading: "Loading…",
+    categoryFilter: "Filter by category", allCategories: "All categories",
     maxMessages: "{count} messages (maximum 200)", list: "Feedback list", noMessages: "No matching messages.",
     details: "Message details", visitor: "Visitor", copyEmail: "Copy email", status: "Status",
     replyByEmail: "Reply by email", replyPlaceholder: "Write a reply of up to 5,000 characters…",
     sendReply: "Send reply", smtp: "Sending requires valid SMTP configuration on the server. Do not include pupils' personal information in replies.",
     chooseMessage: "Select a message", chooseHint: "You can update its status or reply to its author.",
     new: "New", in_review: "In review", resolved: "Resolved", spam: "Spam",
-    suggestion: "Suggestion", problem: "Problem", billing: "Billing", other: "Other",
+    bug: "Bug", pedagogy_error: "Pedagogy error", feature_request: "Feature request", ux: "User experience",
   },
 };
 
@@ -85,16 +90,20 @@ export default function AdminPage() {
   const categoryLabel = (category: string) => text[category] ?? category;
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [filter, setFilter] = useState<FeedbackStatus | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<FeedbackCategory>("all");
   const [selectedId, setSelectedId] = useState("");
   const [reply, setReply] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function loadItems(status = filter) {
+  async function loadItems(status = filter, category = categoryFilter) {
     setBusy(true);
     setMessage("");
     try {
-      const query = status === "all" ? "" : `?status_filter=${encodeURIComponent(status)}`;
+      const params = new URLSearchParams();
+      if (status !== "all") params.set("status_filter", status);
+      if (category !== "all") params.set("category_filter", category);
+      const query = params.size ? `?${params}` : "";
       const response = await fetch(`${api}/api/feedback/admin${query}`, { credentials: "include" });
       const result = await response.json();
       if (!response.ok) {
@@ -115,7 +124,7 @@ export default function AdminPage() {
     }
   }
 
-  useEffect(() => { void loadItems("all"); }, []);
+  useEffect(() => { void loadItems("all", "all"); }, []);
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
@@ -191,6 +200,16 @@ export default function AdminPage() {
         }}>
           <option value="all">{text.all}</option>
           {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
+        </select>
+      </label>
+      <label>{text.categoryFilter}
+        <select value={categoryFilter} onChange={(event) => {
+          const value = event.target.value as FeedbackCategory;
+          setCategoryFilter(value);
+          void loadItems(filter, value);
+        }}>
+          <option value="all">{text.allCategories}</option>
+          {categories.map((category) => <option key={category} value={category}>{categoryLabel(category)}</option>)}
         </select>
       </label>
       <button className="secondary-button" disabled={busy} onClick={() => void loadItems()}>

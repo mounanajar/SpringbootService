@@ -49,6 +49,7 @@ import tn.pedago.web.ApiDtos.AgentRefineRequest;
 import tn.pedago.web.ApiDtos.AssessmentDraft;
 import tn.pedago.web.ApiDtos.DocumentResponse;
 import tn.pedago.web.ApiDtos.Question;
+import tn.pedago.web.ApiDtos.PatchItemRequest;
 
 @RestController
 @RequestMapping("/api/agent")
@@ -98,22 +99,20 @@ public class AgentController {
         String hash = fingerprint(request);
         AgentChatTurn existing = chatTurns.findByUserIdAndRequestKey(user.id, request.idempotencyKey())
                 .orElse(null);
-        if (existing != null) return chatResponse(existing, hash);
+        if (existing != null) return chatResponse(existing, hash, request.examTrack());
 
         Subscription subscription = subscriptions.lockByUserId(user.id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subscription not found"));
         existing = chatTurns.findByUserIdAndRequestKey(user.id, request.idempotencyKey()).orElse(null);
-        if (existing != null) return chatResponse(existing, hash);
+        if (existing != null) return chatResponse(existing, hash, request.examTrack());
         ensureCanGenerate(subscription);
         if (subscription.creditsRemaining < 1) {
             throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "Insufficient credits");
         }
 
-        String curriculumQuery = request.messages().stream()
-                .filter(message -> "user".equals(message.role()))
-                .map(tn.pedago.web.ApiDtos.AgentChatMessage::content)
-                .collect(java.util.stream.Collectors.joining(" "));
-        List<Map<String, Object>> references = findChatReferences(curriculumQuery, request.language(), user);
+        String curriculumQuery = request.messages().getLast().content();
+        String examTrack = request.examTrack() == null ? "none" : request.examTrack();
+        List<Map<String, Object>> references = findChatReferences(curriculumQuery, request.language(), user, examTrack);
         String answer = aiDraftService.chat(request.messages(), request.intent(), request.language(), user, references);
 
         AgentChatTurn turn = new AgentChatTurn();
@@ -128,7 +127,7 @@ public class AgentController {
         String ledgerKey = "ai-chat-" + fingerprint(request.idempotencyKey());
         spendCredit(subscription, user.id, 1, "AI teaching conversation", ledgerKey, true);
         referralQualification.qualifyIfEligible(user);
-        return chatResponse(turn, hash);
+        return chatResponse(turn, hash, examTrack);
     }
 
     private void validateChatHistory(AgentChatRequest request) {
@@ -144,10 +143,12 @@ public class AgentController {
         }
     }
 
-    private List<Map<String, Object>> findChatReferences(String query, String language, UserAccount user) {
+    private List<Map<String, Object>> findChatReferences(
+            String query, String language, UserAccount user, String examTrack) {
         List<CurriculumSource> candidates = curriculumSources
                 .findTop5000ByCountryAndCycleAndGradeAndSubjectAndLanguageAndAccessScopeAndExamTrackInOrderByCreatedAtDesc(
-                        "TN", user.cycle, user.grade, user.subject, language, "public", List.of("none"));
+                        "TN", user.cycle, user.grade, user.subject, language, "public",
+                        "none".equals(examTrack) ? List.of("none") : List.of(examTrack, "none"));
         Set<String> terms = tokenize(query);
         return candidates.stream()
                 .map(source -> {
@@ -169,18 +170,20 @@ public class AgentController {
                 .toList();
     }
 
-    private Map<String, Object> chatResponse(AgentChatTurn turn, String requestHash) {
+    private Map<String, Object> chatResponse(AgentChatTurn turn, String requestHash, String examTrack) {
         if (!requestHash.equals(turn.requestHash)) {
             throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different chat turn");
         }
         try {
             List<Map<String, Object>> references = objectMapper.readValue(
                     turn.referencesJson, new com.fasterxml.jackson.core.type.TypeReference<>() {});
-            return Map.of(
-                    "response_id", turn.id,
-                    "answer", turn.responseContent,
-                    "references", references,
-                    "curriculum_grounded", !references.isEmpty());
+            Map<String, Object> response = new java.util.LinkedHashMap<>();
+            response.put("response_id", turn.id);
+            response.put("answer", turn.responseContent);
+            response.put("references", references);
+            response.put("curriculum_grounded", !references.isEmpty());
+            response.put("concours_warning", "none".equals(examTrack) ? null : CONCOURS_WARNING);
+            return response;
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Stored AI conversation references are invalid", exception);
         }
@@ -354,6 +357,79 @@ public class AgentController {
         return refinementResponse(version);
     }
 
+    @org.springframework.web.bind.annotation.PatchMapping("/patch-item")
+    @Transactional
+    public Map<String, Object> patchItem(
+            @Valid @RequestBody PatchItemRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String header,
+            HttpServletRequest servletRequest,
+            Authentication authentication) {
+        UserAccount user = currentUser.require(authentication);
+        enforceLimit(servletRequest, "agent-patch-item", 20, 3600);
+        checkIdempotencyHeader(header, request.idempotencyKey());
+        String hash = fingerprint(request);
+        TeacherDocument cached = documents.findByOwnerUserIdAndRequestKey(user.id, request.idempotencyKey())
+                .orElse(null);
+        if (cached != null) {
+            if (!hash.equals(cached.requestHash)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different request");
+            }
+            return refinementResponse(cached);
+        }
+        TeacherDocument source = documents.findByIdAndTenantId(request.documentId(), user.tenantId)
+                .filter(document -> document.ownerUserId.equals(user.id))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Document not found"));
+        int firstMatch = source.content.indexOf(request.itemText());
+        if (firstMatch < 0 || source.content.indexOf(request.itemText(), firstMatch + request.itemText().length()) >= 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "The selected text must occur exactly once in the saved document");
+        }
+        Subscription subscription = subscriptions.lockByUserId(user.id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subscription not found"));
+        cached = documents.findByOwnerUserIdAndRequestKey(user.id, request.idempotencyKey()).orElse(null);
+        if (cached != null) {
+            if (!hash.equals(cached.requestHash)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Idempotency key was already used for a different request");
+            }
+            return refinementResponse(cached);
+        }
+        ensureCanGenerate(subscription);
+        if (subscription.creditsRemaining < 1) {
+            throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "Insufficient credits");
+        }
+        String revisedItem = aiDraftService.patchItem(
+                request.itemType(), request.itemText(), request.instruction(), request.language(), user);
+        String updatedContent = source.content.substring(0, firstMatch) + revisedItem.trim()
+                + source.content.substring(firstMatch + request.itemText().length());
+        UUID rootId = source.original ? source.id : source.parentId;
+        if (rootId == null) rootId = source.id;
+        int nextVersion = documents.findByTenantIdAndParentIdOrderByVersion(user.tenantId, rootId).stream()
+                .mapToInt(document -> document.version).max().orElse(1) + 1;
+        TeacherDocument version = new TeacherDocument();
+        version.id = UUID.randomUUID();
+        version.tenantId = user.tenantId;
+        version.ownerUserId = user.id;
+        version.parentId = rootId;
+        version.title = source.title;
+        version.documentType = source.documentType;
+        version.language = request.language();
+        version.content = updatedContent;
+        version.version = nextVersion;
+        version.original = false;
+        version.changeReason = "Surgical " + request.itemType() + " edit: " + request.instruction();
+        version.requestKey = request.idempotencyKey();
+        version.requestHash = hash;
+        version.generationMode = "gemini";
+        version.createdAt = Instant.now();
+        documents.save(version);
+        spendCredit(subscription, user.id, 1, "AI surgical item edit", "ai-patch-" + hash, true);
+        referralQualification.qualifyIfEligible(user);
+        Map<String, Object> result = new java.util.LinkedHashMap<>(refinementResponse(version));
+        result.put("patched_item", revisedItem.trim());
+        result.put("item_type", request.itemType());
+        return result;
+    }
+
     private Map<String, Object> refinementResponse(TeacherDocument version) {
         return Map.of(
                 "document", DocumentResponse.from(version),
@@ -503,6 +579,15 @@ public class AgentController {
         if ("summer_freeze".equals(subscription.status)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Generation is paused during summer freeze");
         }
+        if ("expired".equals(subscription.status)
+                || ("trial".equals(subscription.status) && subscription.trialEndsAt != null
+                && !subscription.trialEndsAt.isAfter(Instant.now()))) {
+            throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "The subscription is no longer active");
+        }
+        if (!Set.of("founder_free", "trial", "monthly_term", "quarterly", "annual_school_year")
+                .contains(subscription.status)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "This subscription status cannot generate content");
+        }
     }
 
     private void spendCredit(Subscription subscription, UUID userId, int amount, String reason, String key, boolean referralUsage) {
@@ -516,6 +601,12 @@ public class AgentController {
         entry.countsForReferral = referralUsage;
         entry.reason = reason;
         entry.idempotencyKey = key;
+        GeminiDraftService.AiUsage usage = aiDraftService.takeUsage();
+        if (usage != null) {
+            entry.tokensIn = usage.tokensIn();
+            entry.tokensOut = usage.tokensOut();
+            entry.cachedHit = usage.cachedHit();
+        }
         entry.createdAt = Instant.now();
         ledger.save(entry);
     }

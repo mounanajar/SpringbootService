@@ -1,12 +1,12 @@
-# Spring Boot comparison project
+# رفيق المعلّم والأستاذ — Spring Boot + Next.js
 
-This is an independent comparison project. The original Python backend and frontend in the repository root are not modified. The Next.js frontend is copied here and configured to call the Java backend at port 8080. The comparison copy uses a patched Next.js 15 release and overrides vulnerable transitive PostCSS/Sharp versions.
+This repository currently uses Spring Boot 3 / Java 21 for the backend and Next.js App Router / TypeScript for the frontend. The backend is intentionally retained rather than converted to FastAPI. PostgreSQL with `pgvector` is used for local and hosted deployments; Flyway applies schema changes at startup.
 
 ## What is migrated
 
-The Java backend currently implements registration/login and email confirmation (SMTP required), HTTP-only sessions, accounts/credits and usage idempotency, referral codes and qualification rewards, a Gemini-powered teacher chat for explanations, exercises, and assessments, curriculum source ingestion/search, iterative draft refinement, assessment validation and reordered variants, signed idempotent payment webhooks, feedback confirmation/admin status/replies (SMTP required), and a tenant-scoped document library with revisions, review suggestions, style summaries, PDF/DOCX text extraction, source download, and DOCX export.
+The backend implements registration/login and email confirmation, HTTP-only sessions, subscription credits, referrals, Gemini-powered draft/chat generation, cached responses and token metering, teaching assignments, trimester curriculum units with custom additions, assessment validation and variants, signed Flouci/Konnect webhook handling, verified feedback, and a tenant-scoped document library with revisions and DOCX/PDF support.
 
-This is an initial migration, not yet full feature parity with the Python application. Image OCR is not implemented. Curriculum retrieval currently uses simple keyword matching rather than the original hybrid BM25/cosine scoring. The curriculum table starts empty: an administrator must sign in and add verified Tunisian curriculum excerpts at `/admin/curriculum` before the chat can cite those sources. Without a matching source, the assistant explicitly cannot confirm official curriculum alignment. Payment provider checkout/verification is not included in either version. Set up SMTP to test account/feedback email verification; set the administrator flag manually in the database before using administration features. Do not enter personal information about pupils or minors into AI prompts; review all generated educational content before use.
+The curriculum catalog migration seeds starter units for third-year primary Arabic/mathematics and third-year secondary SVT. These are illustrative starter data, not official Ministry documents; the assistant only attributes retrieved curriculum sources according to their verified trust label. Provider checkout pages still require provider credentials/integration. Set up SMTP for email verification and feedback replies; grant admin access explicitly in the database. Do not enter pupils' names or other personal data about minors into prompts, and review generated material before use.
 
 ## Run locally
 
@@ -21,11 +21,16 @@ Requirements: Java 21+, Maven 3.9+, Node.js 20+, and Docker Desktop/Colima runni
 2. Start the backend from `backend/`:
 
    ```sh
+   cp .env.example .env
+   # Edit .env with a real GEMINI_API_KEY and unique secrets as needed.
+   set -a
+   . ./.env
+   set +a
    mvn spring-boot:run
    ```
 
-   The API listens on `http://localhost:8080`; health is at `/health`. Open the interactive API docs at
-   [`http://localhost:8080/swagger-ui/index.html`](http://localhost:8080/swagger-ui/index.html); the
+   The API listens on `http://localhost:8080`; health is at `/health`. Open interactive API docs at
+   [`http://localhost:8080/docs`](http://localhost:8080/docs); the
    machine-readable OpenAPI document is at [`http://localhost:8080/v3/api-docs`](http://localhost:8080/v3/api-docs).
    Swagger UI supports trying the API endpoints. Signup/login set the `pedago_session` cookie used by protected
    endpoints.
@@ -40,7 +45,25 @@ Requirements: Java 21+, Maven 3.9+, Node.js 20+, and Docker Desktop/Colima runni
 
 4. Open `http://localhost:3000`. The Next.js rewrite proxies `/api/*` to the Java API, so the session cookie remains same-origin.
 
-The local database defaults to `pedago` / `pedago` on port 5432, matching the Compose file; it uses the `pgvector/pgvector` image because the migration enables the `vector` extension. Override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` for another PostgreSQL instance. Set `GEMINI_API_KEY` on the backend to enable the AI chat, draft creation, and refinement; `GEMINI_MODEL` is optional and defaults to `gemini-2.5-flash`. Google AI Studio may offer free usage quotas, subject to current model, account, region, and rate limits; usage beyond any free quota may be billed. Each AI response also consumes one application credit. Configure SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, optional `SMTP_USERNAME`/`SMTP_PASSWORD` with `SMTP_AUTH=true`, and `SMTP_STARTTLS`) to try confirmation flows. Set unique `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` values before staging/production.
+Copy `backend/.env.example` to `backend/.env` (never commit it) and source it in the backend shell as shown above. The main variables are `GEMINI_API_KEY`, `DATABASE_URL`, `JWT_SECRET`, `ALLOWED_ORIGINS`, `NEXT_PUBLIC_API_URL`, and `ENV`; production also requires a unique `PAYMENT_WEBHOOK_SECRET` and `COOKIE_SECURE=true`. `DATABASE_URL` accepts a PostgreSQL URI such as `postgresql://user:password@host:5432/db?sslmode=require`; hosted PostgreSQL URIs automatically require SSL. Alternatively use `SPRING_DATASOURCE_URL` with the JDBC URL and the optional `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`. `LLM_PROVIDER` is fixed to `gemini`; `GEMINI_MODEL` defaults to `gemini-2.5-flash`. Set `NEXT_PUBLIC_API_URL=http://localhost:8080` in the frontend so its Next.js rewrite proxies API calls and keeps the HttpOnly cookie same-origin. `ALLOWED_ORIGINS` is a comma-separated origin list; localhost and Vercel preview origins are also allowed. Set SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, optional `SMTP_USERNAME`/`SMTP_PASSWORD` with `SMTP_AUTH=true`, and `SMTP_STARTTLS`) to enable verification/reply email. Never put the Gemini, JWT, or payment secrets in frontend variables.
+
+If the network requires an authorized HTTP proxy for Gemini, set backend-only `GEMINI_PROXY=http://proxy-host:port`. Do not include proxy credentials in this value; configure authenticated proxy access at the network/JVM layer. Use only a proxy approved to handle Gemini traffic. Never put this setting or other backend secrets in frontend variables.
+
+## Verify before publishing v1
+
+1. Start PostgreSQL and the backend, then check `http://localhost:8080/health`. It reports database connectivity, required tables, pgvector, JWT-secret configuration, and Gemini-key presence without returning secret values. Flyway applies migrations before requests are accepted.
+2. Check `http://localhost:8080/docs` in development/staging. In production, Swagger/OpenAPI requires an authenticated session.
+3. Run `cd frontend && npm ci && npm run build`.
+4. Run `cd backend && mvn test`; set a real Gemini key only when exercising live generation.
+5. Confirm `.env` files are ignored, configure Render/Vercel secrets outside Git, and review `git status --short` before pushing the v1 branch.
+
+Quick local probes:
+
+```sh
+curl -fsS http://localhost:8080/health
+curl -I http://localhost:8080/docs
+cd frontend && npm run build
+```
 
 ## API errors
 
@@ -52,7 +75,8 @@ Error responses use a consistent JSON shape:
   "message": "email: must be a well-formed email address",
   "hint": "Check the submitted data and retry if needed.",
   "request_id": "req_4f2910",
-  "detail": "email: must be a well-formed email address"
+  "detail": "email: must be a well-formed email address",
+  "timestamp": "2026-12-23T18:00:00Z"
 }
 ```
 
@@ -78,6 +102,6 @@ on the endpoint, the codes are:
 `error_code` is intended for client logic; `message` and `detail` are explanatory. Some error statuses are conditional
 and do not apply to every endpoint.
 
-## Compare with the original
+## Deployment
 
-Both backends use the same `/api` route prefixes and the copied frontend. Run one backend at a time, then compare registration, login, account details, draft generation, library revisions, and DOCX export using separate test accounts/databases. The root project remains available as the Python reference.
+`render.yaml` defines a Docker-based backend service with `/health` as its health check. Set the secret environment variables in the hosting dashboard and deploy the frontend separately; use its HTTPS origin in `ALLOWED_ORIGINS`.

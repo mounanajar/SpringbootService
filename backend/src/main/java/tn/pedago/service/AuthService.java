@@ -15,11 +15,13 @@ import tn.pedago.model.Referral;
 import tn.pedago.model.ReferralCode;
 import tn.pedago.model.Subscription;
 import tn.pedago.model.Tenant;
+import tn.pedago.model.TeachingAssignment;
 import tn.pedago.model.UserAccount;
 import tn.pedago.repository.ReferralCodeRepository;
 import tn.pedago.repository.ReferralRepository;
 import tn.pedago.repository.SubscriptionRepository;
 import tn.pedago.repository.TenantRepository;
+import tn.pedago.repository.TeachingAssignmentRepository;
 import tn.pedago.repository.UserRepository;
 import tn.pedago.web.ApiDtos.LoginRequest;
 import tn.pedago.web.ApiDtos.SignupRequest;
@@ -35,6 +37,7 @@ public class AuthService {
     private final ReferralCodeRepository referralCodes;
     private final ReferralRepository referrals;
     private final TenantRepository tenants;
+    private final TeachingAssignmentRepository assignments;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AppProperties properties;
@@ -42,13 +45,14 @@ public class AuthService {
     public AuthService(
             UserRepository users, SubscriptionRepository subscriptions,
             ReferralCodeRepository referralCodes, ReferralRepository referrals,
-            TenantRepository tenants, PasswordEncoder passwordEncoder,
+            TenantRepository tenants, TeachingAssignmentRepository assignments, PasswordEncoder passwordEncoder,
             JwtService jwtService, AppProperties properties) {
         this.users = users;
         this.subscriptions = subscriptions;
         this.referralCodes = referralCodes;
         this.referrals = referrals;
         this.tenants = tenants;
+        this.assignments = assignments;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.properties = properties;
@@ -94,7 +98,20 @@ public class AuthService {
         user.emailVerified = false;
         user.admin = false;
         user.createdAt = now;
+        TeachingAssignment assignment = new TeachingAssignment();
+        assignment.id = UUID.randomUUID();
+        assignment.userId = userId;
+        assignment.roleType = user.roleType;
+        assignment.cycle = user.cycle;
+        assignment.grade = user.grade;
+        assignment.track = "general";
+        assignment.subject = user.subject;
+        assignment.preferredLanguage = user.preferredLanguage;
+        assignment.createdAt = now;
+        assignment.updatedAt = now;
+        user.activeAssignmentId = assignment.id;
         users.save(user);
+        assignments.save(assignment);
 
         Subscription subscription = new Subscription();
         subscription.id = UUID.randomUUID();

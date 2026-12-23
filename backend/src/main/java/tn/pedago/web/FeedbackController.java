@@ -35,6 +35,8 @@ import tn.pedago.web.ApiDtos.FeedbackVerify;
 public class FeedbackController {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final java.util.Set<String> STATUSES = java.util.Set.of("new", "in_review", "resolved", "spam");
+    private static final java.util.Set<String> CATEGORIES = java.util.Set.of(
+            "bug", "pedagogy_error", "feature_request", "ux", "suggestion", "problem", "billing", "other");
     private final FeedbackItemRepository feedback;
     private final CurrentUserService currentUser;
     private final RateLimitService rateLimits;
@@ -107,14 +109,26 @@ public class FeedbackController {
 
     @GetMapping("/admin")
     public List<Map<String, Object>> list(
-            @RequestParam(name = "status_filter", required = false) String statusFilter, Authentication authentication) {
+            @RequestParam(name = "status_filter", required = false) String statusFilter,
+            @RequestParam(name = "category_filter", required = false) String categoryFilter,
+            Authentication authentication) {
         requireAdmin(authentication);
         if (statusFilter != null && !STATUSES.contains(statusFilter)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Invalid feedback status");
         }
-        List<FeedbackItem> items = statusFilter == null
-                ? feedback.findTop200ByVerifiedTrueOrderByCreatedAtDesc()
-                : feedback.findTop200ByVerifiedTrueAndStatusOrderByCreatedAtDesc(statusFilter);
+        if (categoryFilter != null && !CATEGORIES.contains(categoryFilter)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Invalid feedback category");
+        }
+        List<FeedbackItem> items;
+        if (statusFilter != null && categoryFilter != null) {
+            items = feedback.findTop200ByVerifiedTrueAndStatusAndCategoryOrderByCreatedAtDesc(statusFilter, categoryFilter);
+        } else if (statusFilter != null) {
+            items = feedback.findTop200ByVerifiedTrueAndStatusOrderByCreatedAtDesc(statusFilter);
+        } else if (categoryFilter != null) {
+            items = feedback.findTop200ByVerifiedTrueAndCategoryOrderByCreatedAtDesc(categoryFilter);
+        } else {
+            items = feedback.findTop200ByVerifiedTrueOrderByCreatedAtDesc();
+        }
         return items.stream().map(this::feedbackDto).toList();
     }
 

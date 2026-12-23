@@ -48,7 +48,7 @@ public final class ApiDtos {
     public record FeedbackCreate(
             @NotBlank @Email @Size(max = 320) String email,
             @Size(max = 120) String displayName,
-            @NotBlank @Pattern(regexp = "suggestion|problem|billing|other") String category,
+            @NotBlank @Pattern(regexp = "bug|pedagogy_error|feature_request|ux|suggestion|problem|billing|other") String category,
             @NotBlank @Size(min = 15, max = 5000) String message,
             @Size(max = 200) String honeypot
     ) {}
@@ -98,6 +98,21 @@ public final class ApiDtos {
             UserResponse user, String subscriptionStatus, int creditsRemaining, Instant trialEndsAt,
             String referralCode, long referralsPending, long referralsQualified,
             int referralRewardCredits, int referralRewardCap
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AccountUsageResponse(
+            UUID id, int delta, int balanceAfter, String reason, Instant createdAt
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AccountReferralResponse(
+            String status, Instant createdAt, Instant qualifiedAt
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AccountOverviewResponse(
+            AccountResponse account, List<AccountUsageResponse> usage, List<AccountReferralResponse> referrals
     ) {}
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -183,6 +198,40 @@ public final class ApiDtos {
     public record AgentChatRequest(
             @NotEmpty @Size(max = 12) List<@Valid AgentChatMessage> messages,
             @NotBlank @Pattern(regexp = "explanation|activity|assessment|conversation") String intent,
+            @NotBlank @Pattern(regexp = "ar|fr|en") String language,
+            @NotBlank @Size(min = 8, max = 128) String idempotencyKey,
+            @Pattern(regexp = "none|sixieme_concours|neuvieme_base|bac") String examTrack
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record TeachingAssignmentCreate(
+            @NotBlank @Pattern(regexp = "instituteur|professeur") String roleType,
+            @NotBlank @Pattern(regexp = "primary|middle|secondary|university") String cycle,
+            @NotBlank @Size(max = 64) String grade,
+            @NotBlank @Size(max = 80) String track,
+            @NotBlank @Size(min = 2, max = 120) String subject,
+            @NotBlank @Pattern(regexp = "ar|fr|en") String preferredLanguage
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record TeachingAssignmentResponse(
+            UUID id, String roleType, String cycle, String grade, String track,
+            String subject, String preferredLanguage, boolean active
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record CustomUnitRequest(
+            @NotNull UUID assignmentId,
+            @NotBlank @Pattern(regexp = "T1|T2|T3") String trimester,
+            @NotBlank @Size(min = 2, max = 240) String title
+    ) {}
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record PatchItemRequest(
+            @NotNull UUID documentId,
+            @NotBlank @Pattern(regexp = "paragraph|question") String itemType,
+            @NotBlank @Size(min = 2, max = 5000) String itemText,
+            @NotBlank @Size(min = 3, max = 1000) String instruction,
             @NotBlank @Pattern(regexp = "ar|fr|en") String language,
             @NotBlank @Size(min = 8, max = 128) String idempotencyKey
     ) {}

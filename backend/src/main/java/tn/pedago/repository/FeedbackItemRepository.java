@@ -8,4 +8,6 @@ import tn.pedago.model.FeedbackItem;
 public interface FeedbackItemRepository extends JpaRepository<FeedbackItem, UUID> {
     List<FeedbackItem> findTop200ByVerifiedTrueOrderByCreatedAtDesc();
     List<FeedbackItem> findTop200ByVerifiedTrueAndStatusOrderByCreatedAtDesc(String status);
+    List<FeedbackItem> findTop200ByVerifiedTrueAndCategoryOrderByCreatedAtDesc(String category);
+    List<FeedbackItem> findTop200ByVerifiedTrueAndStatusAndCategoryOrderByCreatedAtDesc(String status, String category);
 }

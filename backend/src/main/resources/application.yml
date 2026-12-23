@@ -1,5 +1,5 @@
 server:
-  port: ${PORT:8085}
+  port: ${PORT:8080}
   forward-headers-strategy: framework
 
 spring:
@@ -8,7 +8,7 @@ spring:
   jackson:
     property-naming-strategy: SNAKE_CASE
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/pedago}
+    url: ${SPRING_DATASOURCE_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/pedago}}
     username: ${SPRING_DATASOURCE_USERNAME:pedago}
     password: ${SPRING_DATASOURCE_PASSWORD:pedago}
   jpa:
@@ -33,8 +33,15 @@ spring:
           starttls:
             enable: ${SMTP_STARTTLS:true}
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    path: /docs
+
 app:
-  environment: ${APP_ENV:development}
+  environment: ${ENV:${APP_ENV:development}}
   jwt-secret: ${JWT_SECRET:local-development-key-change-before-deployment-32}
   payment-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:development-webhook-secret-change-me}
   jwt-minutes: ${JWT_MINUTES:60}
@@ -43,7 +50,9 @@ app:
   referral-reward-credits: ${REFERRAL_REWARD_CREDITS:10}
   referral-reward-cap: ${REFERRAL_REWARD_CAP:50}
   frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+  llm-provider: ${LLM_PROVIDER:gemini}
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-2.5-flash}
+    proxy: ${GEMINI_PROXY:}
   mail-from: ${SMTP_FROM:}

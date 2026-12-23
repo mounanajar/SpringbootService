@@ -26,6 +26,9 @@ import tn.pedago.repository.UsageLedgerRepository;
 import tn.pedago.service.CurrentUserService;
 import tn.pedago.service.RateLimitService;
 import tn.pedago.web.ApiDtos.AccountResponse;
+import tn.pedago.web.ApiDtos.AccountOverviewResponse;
+import tn.pedago.web.ApiDtos.AccountReferralResponse;
+import tn.pedago.web.ApiDtos.AccountUsageResponse;
 import tn.pedago.web.ApiDtos.ConsumeCreditsRequest;
 import tn.pedago.web.ApiDtos.CreditsResponse;
 import tn.pedago.web.ApiDtos.UserResponse;
@@ -57,6 +60,24 @@ public class AccountController {
     @GetMapping
     public AccountResponse account(Authentication authentication) {
         UserAccount user = currentUser.require(authentication);
+        return accountSummary(user);
+    }
+
+    @GetMapping("/overview")
+    public AccountOverviewResponse overview(Authentication authentication) {
+        UserAccount user = currentUser.require(authentication);
+        java.util.List<AccountUsageResponse> usage = ledger.findTop100ByUserIdOrderByCreatedAtDesc(user.id).stream()
+                .map(item -> new AccountUsageResponse(
+                        item.id, item.delta, item.balanceAfter, item.reason, item.createdAt))
+                .toList();
+        java.util.List<AccountReferralResponse> referralHistory =
+                referrals.findTop100ByReferrerUserIdOrderByCreatedAtDesc(user.id).stream()
+                        .map(item -> new AccountReferralResponse(item.status, item.createdAt, item.qualifiedAt))
+                        .toList();
+        return new AccountOverviewResponse(accountSummary(user), usage, referralHistory);
+    }
+
+    private AccountResponse accountSummary(UserAccount user) {
         Subscription subscription = subscriptions.findByUserId(user.id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subscription not found"));
         ReferralCode code = referralCodes.findByOwnerUserId(user.id)

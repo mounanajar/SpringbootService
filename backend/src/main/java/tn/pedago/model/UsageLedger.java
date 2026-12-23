@@ -24,6 +24,12 @@ public class UsageLedger {
     public String reason;
     @Column(name = "idempotency_key", nullable = false, length = 128)
     public String idempotencyKey;
+    @Column(name = "tokens_in", nullable = false)
+    public int tokensIn;
+    @Column(name = "tokens_out", nullable = false)
+    public int tokensOut;
+    @Column(name = "cached_hit", nullable = false)
+    public boolean cachedHit;
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;
 }

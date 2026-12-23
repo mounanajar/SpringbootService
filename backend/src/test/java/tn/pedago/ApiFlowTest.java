@@ -2,6 +2,7 @@ package tn.pedago;
 
 import static org.hamcrest.Matchers.equalTo;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -63,6 +64,7 @@ class ApiFlowTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error_code", equalTo("BAD_REQUEST_ERROR")))
                 .andExpect(jsonPath("$.request_id").isNotEmpty())
+                .andExpect(jsonPath("$.timestamp").isNotEmpty())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .exists("X-Request-ID"));
     }
@@ -100,6 +102,11 @@ class ApiFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.credits_remaining", equalTo(50)))
                 .andExpect(jsonPath("$.user.email", equalTo(email)));
+        mvc.perform(get("/api/account/overview").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.account.credits_remaining", equalTo(50)))
+                .andExpect(jsonPath("$.usage").isArray())
+                .andExpect(jsonPath("$.referrals").isArray());
 
         String key = UUID.randomUUID().toString();
         String draft = """
@@ -202,6 +209,103 @@ class ApiFlowTest {
                 .andExpect(jsonPath("$.request_id").isNotEmpty())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .exists("X-Request-ID"));
+    }
+
+    @Test
+    void assignmentsSwitchContextAndOwnCustomCurriculumUnits() throws Exception {
+        String email = "assignment-" + UUID.randomUUID() + "@example.tn";
+        MvcResult signup = mvc.perform(post("/api/auth/signup")
+                        .with(request -> { request.setRemoteAddr("192.0.2.10"); return request; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email":"%s",
+                                  "password":"Secure-test-password-2026",
+                                  "display_name":"Teacher",
+                                  "role_type":"instituteur",
+                                  "cycle":"primary",
+                                  "grade":"3",
+                                  "subject":"العربية",
+                                  "preferred_language":"ar"
+                                }
+                                """.formatted(email)))
+                .andExpect(status().isCreated()).andReturn();
+        MockCookie session = new MockCookie("pedago_session",
+                signup.getResponse().getCookie("pedago_session").getValue());
+        mvc.perform(get("/api/account/assignments").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignments.length()", equalTo(1)))
+                .andExpect(jsonPath("$.assignments[0].active", equalTo(true)));
+
+        MvcResult created = mvc.perform(post("/api/account/assignments")
+                        .cookie(session).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role_type":"professeur","cycle":"middle","grade":"7",
+                                 "track":"general","subject":"Sciences","preferred_language":"fr"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active", equalTo(false)))
+                .andReturn();
+        String assignmentId = com.jayway.jsonpath.JsonPath.read(
+                created.getResponse().getContentAsString(), "$.id");
+        mvc.perform(patch("/api/account/assignments/{id}/active", assignmentId).cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active", equalTo(true)));
+        mvc.perform(get("/api/account").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.cycle", equalTo("middle")))
+                .andExpect(jsonPath("$.user.grade", equalTo("7")))
+                .andExpect(jsonPath("$.user.subject", equalTo("Sciences")));
+
+        mvc.perform(post("/api/curriculum/custom-units").cookie(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"assignment_id":"%s","trimester":"T2","title":"Custom science unit"}
+                                """.formatted(assignmentId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.custom", equalTo(true)));
+        mvc.perform(get("/api/curriculum/units").cookie(session)
+                        .param("assignment_id", assignmentId).param("trimester", "T2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.custom_units[0].title", equalTo("Custom science unit")));
+    }
+
+    @Test
+    void surgicalPatchCreatesOneVersionWithoutReplacingTheWholeDraft() throws Exception {
+        when(aiDraftService.patchItem(anyString(), anyString(), anyString(), anyString(), any()))
+                .thenReturn("Fractions are parts of a whole.");
+        String email = "patch-" + UUID.randomUUID() + "@example.tn";
+        MvcResult signup = mvc.perform(post("/api/auth/signup")
+                        .with(request -> { request.setRemoteAddr("192.0.2.11"); return request; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"Secure-test-password-2026","display_name":"Teacher",
+                                 "role_type":"instituteur","cycle":"primary","grade":"3","subject":"Mathematics",
+                                 "preferred_language":"en"}
+                                """.formatted(email)))
+                .andExpect(status().isCreated()).andReturn();
+        MockCookie session = new MockCookie("pedago_session",
+                signup.getResponse().getCookie("pedago_session").getValue());
+        MvcResult original = mvc.perform(post("/api/library").cookie(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Fractions","document_type":"lesson","language":"en",
+                                 "content":"# Fractions\\n\\nFractions are parts.\\n\\nReview the example."}
+                                """))
+                .andExpect(status().isCreated()).andReturn();
+        String documentId = com.jayway.jsonpath.JsonPath.read(
+                original.getResponse().getContentAsString(), "$.id");
+        String key = UUID.randomUUID().toString();
+        mvc.perform(patch("/api/agent/patch-item").cookie(session)
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"document_id":"%s","item_type":"paragraph","item_text":"Fractions are parts.",
+                                 "instruction":"Clarify the idea","language":"en","idempotency_key":"%s"}
+                                """.formatted(documentId, key)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.document.version", equalTo(2)))
+                .andExpect(jsonPath("$.content", equalTo(
+                        String.join("\n", "# Fractions", "", "Fractions are parts of a whole.", "", "Review the example."))));
     }
 
     @Test

@@ -34,6 +34,8 @@ public class UserAccount {
     public boolean emailVerified;
     @Column(name = "is_admin", nullable = false)
     public boolean admin;
+    @Column(name = "active_assignment_id")
+    public UUID activeAssignmentId;
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;
 }

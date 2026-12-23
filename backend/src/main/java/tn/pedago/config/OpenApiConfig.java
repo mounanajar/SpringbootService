@@ -82,7 +82,10 @@ public class OpenApiConfig {
         errorSchema.addProperty("request_id", new StringSchema()
                 .description("Request identifier, also returned in the X-Request-ID response header."));
         errorSchema.addProperty("detail", new StringSchema().description("Detailed message; currently matches message."));
-        errorSchema.setRequired(java.util.List.of("error_code", "message", "hint", "request_id", "detail"));
+        errorSchema.addProperty("timestamp", new StringSchema().format("date-time")
+                .description("UTC time when the error response was generated."));
+        errorSchema.setRequired(java.util.List.of(
+                "error_code", "message", "hint", "request_id", "detail", "timestamp"));
         return errorSchema;
     }
 
@@ -100,8 +103,7 @@ public class OpenApiConfig {
         return path.equals("/api/auth/me") || path.equals("/auth/me")
                 || path.startsWith("/api/auth/email-verification")
                 || path.startsWith("/api/account")
-                || path.startsWith("/api/agent/draft")
-                || path.startsWith("/api/agent/assessment/variants")
+                || path.startsWith("/api/agent")
                 || path.startsWith("/api/library")
                 || path.startsWith("/api/curriculum")
                 || path.startsWith("/api/feedback/admin");

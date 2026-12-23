@@ -5,8 +5,11 @@ import { api } from "../../lib/api";
 import { useLanguage, type Language } from "../../lib/language";
 
 type Citation = { title: string; citation: string | null; source_trust: string; confidence: number };
-type Profile = { user: { cycle: string; grade: string; subject: string; preferred_language: string }; credits_remaining: number };
+type Profile = { user: { role_type: string; cycle: string; grade: string; subject: string; preferred_language: string }; credits_remaining: number };
 type DraftTask = "conversation" | "explanation" | "activity" | "assessment";
+type QuickAction = "conversation" | "lesson" | "exercises" | "midterm" | "control" | "summative" | "concours";
+type Assignment = { id: string; role_type: string; cycle: string; grade: string; track: string; subject: string; preferred_language: Language; active: boolean };
+type CurriculumItem = { id: string; order_index: number; title: string; lessons?: CurriculumItem[]; custom?: boolean };
 type ChatMessage = {
   role: "user" | "assistant";
   content: string;
@@ -14,6 +17,7 @@ type ChatMessage = {
   intent?: DraftTask;
   references?: Citation[];
   grounded?: boolean;
+  concoursWarning?: string | null;
 };
 
 const copy: Record<Language, Record<string, string>> = {
@@ -50,6 +54,14 @@ const copy: Record<Language, Record<string, string>> = {
     sourceUnavailable: "Aucune référence du programme tunisien n'a été indexée pour cette demande. L'assistant ne peut donc pas confirmer l'alignement officiel.",
     saveAnswer: "Enregistrer dans ma bibliothèque", answerSaved: "Réponse enregistrée dans votre bibliothèque.", saveAnswerFailed: "Impossible d'enregistrer la réponse.",
     startExplanation: "Explique une notion", startExercises: "Propose des exercices", startAssessment: "Prépare une évaluation",
+    trimester: "Trimestre", lessonSheet: "Fiche de leçon", exercisesQuick: "Exercices", midterm: "Mi-trimestre",
+    controlExam: "Devoir de contrôle", summativeExam: "Devoir de synthèse", concoursPrep: "Préparer un concours",
+    topics: "Choisir les axes et leçons", noTopics: "Aucun axe proposé pour ce niveau ; ajoutez un axe personnalisé ou indiquez un sujet.",
+    optionalInstruction: "Précision facultative", selectedTopics: "Axes sélectionnés", selectTopic: "Sélectionner un axe",
+    concoursNotice: "Les références de concours sont indicatives, ne constituent pas des documents officiels et ne remplacent pas le programme officiel.",
+    addUnit: "Ajouter un axe personnalisé", unitPlaceholder: "Nom du nouvel axe", unitAdded: "Axe ajouté.",
+    catalogCoverage: "{percent}% des éléments de catalogue disponibles sont sélectionnés.", editUnit: "Modifier",
+    deleteUnit: "Supprimer", editUnitPrompt: "Modifier le titre de l'axe",
   },
   ar: {
     loginRequired: "سجّل الدخول أولاً للمتابعة.", intro: "ورشتك التربوية بالتعاون مع الذكاء الاصطناعي", title: "لنُنشئ المحتوى معاً",
@@ -84,6 +96,14 @@ const copy: Record<Language, Record<string, string>> = {
     sourceUnavailable: "لم تُفهرس مراجع من البرنامج التونسي لهذا الطلب؛ لذلك لا يمكن للمساعد تأكيد المطابقة الرسمية.",
     saveAnswer: "حفظ في مكتبتي", answerSaved: "حُفظت الإجابة في مكتبتك.", saveAnswerFailed: "تعذّر حفظ الإجابة.",
     startExplanation: "اشرح مفهوماً", startExercises: "اقترح تمارين", startAssessment: "حضّر تقييماً",
+    trimester: "الثلاثي", lessonSheet: "جذاذة درس", exercisesQuick: "تمارين", midterm: "نصف الثلاثي",
+    controlExam: "فرض مراقبة", summativeExam: "فرض تأليفي", concoursPrep: "تحضير مناظرة",
+    topics: "اختر المحاور والدروس", noTopics: "لا توجد محاور لهذا المستوى؛ أضف محوراً مخصصاً أو اكتب موضوعاً.",
+    optionalInstruction: "تعليمات إضافية اختيارية", selectedTopics: "المحاور المختارة", selectTopic: "اختيار محور",
+    concoursNotice: "مراجع المناظرات استئناسية وليست وثائق رسمية ولا تعوّض البرنامج الرسمي.",
+    addUnit: "إضافة محور مخصص", unitPlaceholder: "عنوان المحور الجديد", unitAdded: "تمت إضافة المحور.",
+    catalogCoverage: "تم اختيار {percent}% من عناصر الفهرس المتاحة.", editUnit: "تعديل",
+    deleteUnit: "حذف", editUnitPrompt: "عدّل عنوان المحور",
   },
   en: {
     loginRequired: "Sign in first to continue.", intro: "Your AI-assisted teaching studio", title: "Create it together",
@@ -118,6 +138,14 @@ const copy: Record<Language, Record<string, string>> = {
     sourceUnavailable: "No Tunisian curriculum references are indexed for this request, so official alignment cannot be confirmed.",
     saveAnswer: "Save to my library", answerSaved: "Answer saved to your library.", saveAnswerFailed: "Could not save the answer.",
     startExplanation: "Explain a concept", startExercises: "Suggest exercises", startAssessment: "Prepare an assessment",
+    trimester: "Term", lessonSheet: "Lesson plan", exercisesQuick: "Exercises", midterm: "Mid-term",
+    controlExam: "Control exam", summativeExam: "Summative exam", concoursPrep: "Concours preparation",
+    topics: "Choose units and lessons", noTopics: "No units are listed for this level; add a custom unit or enter a topic.",
+    optionalInstruction: "Optional extra instruction", selectedTopics: "Selected topics", selectTopic: "Select a topic",
+    concoursNotice: "Concours references are illustrative, not official documents, and do not replace the official curriculum.",
+    addUnit: "Add custom unit", unitPlaceholder: "New unit title", unitAdded: "Custom unit added.",
+    catalogCoverage: "{percent}% of the available catalog items are selected.", editUnit: "Edit",
+    deleteUnit: "Delete", editUnitPrompt: "Edit the unit title",
   },
 };
 
@@ -125,24 +153,116 @@ export default function WorkspacePage() {
   const uiLanguage = useLanguage();
   const text = copy[uiLanguage];
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [task, setTask] = useState<DraftTask>("explanation");
+  const [assignment, setAssignment] = useState<Assignment | null>(null);
+  const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
+  const [trimester, setTrimester] = useState("T1");
+  const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
+  const [quickAction, setQuickAction] = useState<QuickAction>("lesson");
+  const [customUnitTitle, setCustomUnitTitle] = useState("");
+  const [selectionMessage, setSelectionMessage] = useState("");
+  const [savingUnit, setSavingUnit] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState("");
   const [savedResponses, setSavedResponses] = useState<string[]>([]);
   const [language, setLanguage] = useState<Language>("fr");
-  const taskOptions: { id: DraftTask; icon: string; title: string; hint: string }[] = [
-    { id: "conversation", icon: "↔", title: text.conversation, hint: text.conversationHint },
-    { id: "explanation", icon: "▤", title: text.explanation, hint: text.explanationHint },
-    { id: "activity", icon: "✦", title: text.activity, hint: text.activityHint },
-    { id: "assessment", icon: "✓", title: text.assessment, hint: text.assessmentHint },
+  const quickActions: { id: QuickAction; title: string; intent: DraftTask }[] = [
+    { id: "conversation", title: text.conversation, intent: "conversation" },
+    { id: "lesson", title: text.lessonSheet, intent: "explanation" },
+    { id: "exercises", title: text.exercisesQuick, intent: "activity" },
+    { id: "midterm", title: text.midterm, intent: "assessment" },
+    { id: "control", title: text.controlExam, intent: "assessment" },
+    { id: "summative", title: text.summativeExam, intent: "assessment" },
+    { id: "concours", title: text.concoursPrep, intent: "assessment" },
   ];
+  const topicChoices = curriculumItems.flatMap((unit) => [
+    { id: `u:${unit.id}`, title: unit.title, custom: unit.custom ?? false },
+    ...(unit.lessons ?? []).map((lesson) => ({
+      id: `l:${lesson.id}`, title: `${unit.title} — ${lesson.title}`, custom: false,
+    })),
+  ]);
+  const chosenTopics = topicChoices.filter((topic) => selectedTopicIds.includes(topic.id));
+  const examTrack = assignment?.cycle === "primary" ? "sixieme_concours"
+    : assignment?.cycle === "middle" ? "neuvieme_base"
+      : assignment?.cycle === "secondary" ? "bac" : "none";
+  const catalogCoverage = topicChoices.length
+    ? Math.round((chosenTopics.length / topicChoices.length) * 100)
+    : 0;
+
+  function toggleTopic(id: string) {
+    setSelectedTopicIds((current) => current.includes(id)
+      ? current.filter((value) => value !== id)
+      : [...current, id]);
+  }
+
+  async function addCustomUnit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assignment || !customUnitTitle.trim() || savingUnit) return;
+    setSavingUnit(true);
+    setSelectionMessage("");
+    try {
+      const response = await fetch(`${api}/api/curriculum/custom-units`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignment_id: assignment.id, trimester, title: customUnitTitle.trim() }),
+      });
+      if (!response.ok) throw new Error("Could not save this custom curriculum unit");
+      const created: CurriculumItem = await response.json();
+      setCurriculumItems((current) => [...current, created]);
+      setCustomUnitTitle("");
+      setSelectionMessage(text.unitAdded);
+    } catch (error) {
+      setSelectionMessage(error instanceof Error ? error.message : text.connectionError);
+    } finally {
+      setSavingUnit(false);
+    }
+  }
+
+  async function editCustomUnit(id: string, currentTitle: string) {
+    if (!assignment) return;
+    const title = window.prompt(text.editUnitPrompt, currentTitle)?.trim();
+    if (!title || title === currentTitle) return;
+    const response = await fetch(`${api}/api/curriculum/custom-units/${id}`, {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignment_id: assignment.id, trimester, title }),
+    });
+    if (!response.ok) {
+      setSelectionMessage(text.connectionError);
+      return;
+    }
+    const updated: CurriculumItem = await response.json();
+    setCurriculumItems((items) => items.map((item) => item.id === id ? updated : item));
+  }
+
+  async function deleteCustomUnit(id: string) {
+    if (!assignment) return;
+    const params = new URLSearchParams({ assignment_id: assignment.id });
+    const response = await fetch(`${api}/api/curriculum/custom-units/${id}?${params}`, {
+      method: "DELETE", credentials: "include",
+    });
+    if (!response.ok) {
+      setSelectionMessage(text.connectionError);
+      return;
+    }
+    setCurriculumItems((items) => items.filter((item) => item.id !== id));
+    setSelectedTopicIds((ids) => ids.filter((value) => value !== `u:${id}`));
+  }
 
   async function sendChat(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const content = chatInput.trim();
-    if (!content || chatSending) return;
+    const instruction = chatInput.trim();
+    const selectedTitles = chosenTopics.map((topic) => topic.title);
+    const content = [
+      assignment && `Teaching context: ${assignment.role_type}, ${assignment.grade}, ${assignment.subject}, ${assignment.track}, ${trimester}.`,
+      selectedTitles.length ? `Selected curriculum topics: ${selectedTitles.join("; ")}.` : "",
+      `Requested work: ${quickActions.find((item) => item.id === quickAction)?.title ?? text.explanation}.`,
+      instruction,
+    ].filter(Boolean).join("\n");
+    if ((!instruction && selectedTitles.length === 0) || chatSending) return;
     const teacherMessage: ChatMessage = { role: "user", content };
     const history = [...chatMessages.slice(-10), teacherMessage];
     setChatSending(true);
@@ -155,8 +275,9 @@ export default function WorkspacePage() {
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           messages: history.map(({ role, content: messageContent }) => ({ role, content: messageContent })),
-          intent: task,
+          intent: quickActions.find((item) => item.id === quickAction)?.intent ?? "explanation",
           language,
+          exam_track: quickAction === "concours" ? examTrack : "none",
           idempotency_key: idempotencyKey,
         }),
       });
@@ -168,9 +289,10 @@ export default function WorkspacePage() {
           role: "assistant",
           content: result.answer,
           responseId: result.response_id,
-          intent: task,
+          intent: quickActions.find((item) => item.id === quickAction)?.intent ?? "explanation",
           references: result.references ?? [],
           grounded: result.curriculum_grounded,
+          concoursWarning: result.concours_warning,
         },
       ]);
       setChatInput("");
@@ -215,6 +337,47 @@ export default function WorkspacePage() {
       .catch(() => setChatError(text.loginRequired));
   }, [text.loginRequired]);
 
+  useEffect(() => {
+    fetch(`${api}/api/account/assignments`, { credentials: "include" })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((result: { active_assignment_id: string; assignments: Assignment[] } | null) => {
+        if (!result) return;
+        const active = result.assignments.find((item) => item.active)
+          ?? result.assignments.find((item) => item.id === result.active_assignment_id);
+        setAssignment(active ?? null);
+      })
+      .catch(() => undefined);
+    const onAssignmentChange = (event: Event) => {
+      const selected = (event as CustomEvent<Assignment>).detail;
+      if (selected?.id) {
+        setAssignment(selected);
+        setProfile((current) => current ? { ...current, user: { ...current.user,
+          role_type: selected.role_type, cycle: selected.cycle, grade: selected.grade,
+          subject: selected.subject, preferred_language: selected.preferred_language } } : current);
+      }
+    };
+    window.addEventListener("pedago-assignment-change", onAssignmentChange);
+    return () => window.removeEventListener("pedago-assignment-change", onAssignmentChange);
+  }, []);
+
+  useEffect(() => {
+    if (!assignment) {
+      setCurriculumItems([]);
+      return;
+    }
+    const params = new URLSearchParams({ trimester, assignment_id: assignment.id });
+    fetch(`${api}/api/curriculum/units?${params}`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load curriculum units");
+        return response.json();
+      })
+      .then((result: { units: CurriculumItem[]; custom_units: CurriculumItem[] }) => {
+        setCurriculumItems([...result.units, ...result.custom_units]);
+        setSelectedTopicIds([]);
+      })
+      .catch(() => setCurriculumItems([]));
+  }, [assignment, trimester]);
+
   useEffect(() => setLanguage(uiLanguage), [uiLanguage]);
 
   async function refreshCredits() {
@@ -238,20 +401,51 @@ export default function WorkspacePage() {
           </div>
           <span className="credit-pill">{profile?.credits_remaining ?? "—"} {text.units}</span>
         </header>
-        <div className="task-options" role="group" aria-label={text.draftType}>
-          {taskOptions.map((option) => (
-            <button
-              type="button"
-              key={option.id}
-              className={`task-option${task === option.id ? " selected" : ""}`}
-              aria-pressed={task === option.id}
-              onClick={() => setTask(option.id)}
-            >
-              <span className="task-option-icon" aria-hidden="true">{option.icon}</span>
-              <span className="task-option-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
-            </button>
-          ))}
-        </div>
+        <section className="curriculum-selection" aria-label={text.topics}>
+          <div className="curriculum-selection-header">
+            <h3>{text.topics}</h3>
+            <label>{text.trimester}
+              <select value={trimester} onChange={(event) => setTrimester(event.target.value)}>
+                <option value="T1">T1</option><option value="T2">T2</option><option value="T3">T3</option>
+              </select>
+            </label>
+          </div>
+          <div className="quick-actions" role="group" aria-label={text.whatToday}>
+            {quickActions.map((action) => (
+              <button type="button" key={action.id} className={quickAction === action.id ? "selected" : ""}
+                aria-pressed={quickAction === action.id} onClick={() => setQuickAction(action.id)}>
+                {action.title}
+              </button>
+            ))}
+          </div>
+          {curriculumItems.length === 0
+            ? <p className="muted">{text.noTopics}</p>
+            : <div className="curriculum-topics">
+              {topicChoices.map((topic) => (
+                <div key={topic.id} className="topic-choice">
+                  <label className="topic-chip">
+                    <input type="checkbox" checked={selectedTopicIds.includes(topic.id)}
+                      onChange={() => toggleTopic(topic.id)} />
+                    <span>{topic.title}</span>
+                  </label>
+                  {topic.custom && <>
+                    <button type="button" className="text-button" onClick={() => void editCustomUnit(topic.id.slice(2), topic.title)}>{text.editUnit}</button>
+                    <button type="button" className="text-button" onClick={() => void deleteCustomUnit(topic.id.slice(2))}>{text.deleteUnit}</button>
+                  </>}
+                </div>
+              ))}
+            </div>}
+          {assignment && <form className="custom-unit-form" onSubmit={addCustomUnit}>
+            <input value={customUnitTitle} onChange={(event) => setCustomUnitTitle(event.target.value)}
+              maxLength={240} placeholder={text.unitPlaceholder} aria-label={text.unitPlaceholder} required />
+            <button type="submit" disabled={savingUnit}>{savingUnit ? text.preparing : text.addUnit}</button>
+          </form>}
+          {selectionMessage && <p className="notice" role="status">{selectionMessage}</p>}
+          {quickAction === "concours" && <>
+            <p className="concours-notice">{text.concoursNotice}</p>
+            <small className="muted">{text.catalogCoverage.replace("{percent}", String(catalogCoverage))}</small>
+          </>}
+        </section>
         <div className="ai-chat-messages" aria-live="polite">
           {chatMessages.length === 0 && (
             <div className="ai-chat-empty">
@@ -265,6 +459,7 @@ export default function WorkspacePage() {
               <div className="chat-message-content">{chatMessage.content}</div>
               {chatMessage.role === "assistant" && (
                 <>
+                  {chatMessage.concoursWarning && <p className="concours-notice">{chatMessage.concoursWarning}</p>}
                   {chatMessage.grounded && chatMessage.references && chatMessage.references.length > 0 ? (
                     <aside className="chat-references">
                       <strong>{text.chatSources}</strong>
@@ -296,7 +491,7 @@ export default function WorkspacePage() {
           {chatSending && <p className="chat-pending">{text.preparing}</p>}
         </div>
         <form className="ai-chat-composer" onSubmit={sendChat}>
-          <label htmlFor="ai-chat-input">{text.chatHeading}</label>
+          <label htmlFor="ai-chat-input">{text.optionalInstruction}</label>
           <textarea
             id="ai-chat-input"
             value={chatInput}
@@ -304,12 +499,11 @@ export default function WorkspacePage() {
             rows={3}
             maxLength={4000}
             placeholder={text.chatPlaceholder}
-            required
           />
           {chatError && <p className="error" role="alert">{chatError}</p>}
           <div className="ai-chat-footer">
             <small className="muted">{text.privacy}</small>
-            <button className="primary" type="submit" disabled={chatSending || !chatInput.trim()}>
+            <button className="primary" type="submit" disabled={chatSending || (!chatInput.trim() && chosenTopics.length === 0)}>
               {chatSending ? text.preparing : text.sendMessage}
             </button>
           </div>

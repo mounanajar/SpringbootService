@@ -109,7 +109,7 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(status)
                 .header("X-Request-ID", requestId)
                 .body(new ApiErrorResponse(code, message, "Check the submitted data and retry if needed.",
-                        requestId, message));
+                        requestId, message, java.time.Instant.now()));
     }
 
     private String requestId(HttpServletRequest request) {

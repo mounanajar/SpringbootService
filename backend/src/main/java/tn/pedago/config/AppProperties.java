@@ -23,5 +23,9 @@ public record AppProperties(
                 || paymentWebhookSecret.startsWith("development-"))) {
             throw new IllegalArgumentException("Set a unique payment webhook secret of at least 32 characters in production.");
         }
+        if ("production".equals(environment) && (!cookieSecure || jwtSecret.startsWith("local-"))) {
+            throw new IllegalArgumentException(
+                    "Production requires COOKIE_SECURE=true and a non-development JWT_SECRET.");
+        }
     }
 }

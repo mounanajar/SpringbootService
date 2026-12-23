@@ -11,7 +11,7 @@ const copy: Record<Language, Record<string, string>> = {
     sendFailed: "Impossible d'envoyer votre commentaire.", verificationSent: "Un code de vérification a été envoyé à votre adresse. Saisissez-le pour confirmer votre commentaire.",
     thanks: "Merci pour votre retour. Il nous aide à améliorer le service.", verified: "Commentaire confirmé. Merci.",
     email: "Adresse e-mail", displayName: "Nom affiché (facultatif)", category: "Catégorie",
-    suggestion: "Suggestion", problem: "Problème technique", billing: "Abonnement et facturation", other: "Autre",
+    bug: "Bug", pedagogyError: "Erreur pédagogique", featureRequest: "Demande de fonctionnalité", ux: "Expérience utilisateur",
     message: "Votre message", messagePlaceholder: "Saisissez au moins 15 caractères…", leaveBlank: "Laissez ce champ vide",
     submit: "Envoyer en toute sécurité", code: "Code de vérification", verify: "Confirmer l'adresse e-mail",
   },
@@ -21,7 +21,7 @@ const copy: Record<Language, Record<string, string>> = {
     sendFailed: "تعذّر إرسال الملاحظة.", verificationSent: "أُرسل رمز تحقق إلى بريدك. أدخله لتأكيد الملاحظة.",
     thanks: "وصلتنا ملاحظتك. شكراً لمساعدتنا على التحسين.", verified: "تم تأكيد الملاحظة. شكراً لك.",
     email: "البريد الإلكتروني", displayName: "الاسم الظاهر (اختياري)", category: "التصنيف",
-    suggestion: "اقتراح", problem: "مشكلة تقنية", billing: "الاشتراك والفوترة", other: "أخرى",
+    bug: "خلل تقني", pedagogyError: "خطأ تربوي", featureRequest: "طلب ميزة", ux: "تجربة الاستخدام",
     message: "رسالتك", messagePlaceholder: "اكتب 15 حرفاً على الأقل...", leaveBlank: "اترك هذا الحقل فارغاً",
     submit: "إرسال بأمان", code: "رمز التحقق", verify: "تأكيد البريد",
   },
@@ -31,7 +31,7 @@ const copy: Record<Language, Record<string, string>> = {
     sendFailed: "Could not send your feedback.", verificationSent: "A verification code was sent to your email. Enter it to confirm your feedback.",
     thanks: "We received your feedback. Thank you for helping us improve.", verified: "Feedback verified. Thank you.",
     email: "Email address", displayName: "Display name (optional)", category: "Category",
-    suggestion: "Suggestion", problem: "Technical problem", billing: "Subscription and billing", other: "Other",
+    bug: "Bug", pedagogyError: "Pedagogy error", featureRequest: "Feature request", ux: "User experience",
     message: "Your message", messagePlaceholder: "Enter at least 15 characters…", leaveBlank: "Leave this field empty",
     submit: "Send securely", code: "Verification code", verify: "Verify email",
   },
@@ -80,7 +80,7 @@ export default function FeedbackPage() {
       {!feedbackId ? <form onSubmit={submit}>
         <label>{text.email}<input type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>{text.displayName}<input name="display_name" maxLength={120} /></label>
-        <label>{text.category}<select name="category"><option value="suggestion">{text.suggestion}</option><option value="problem">{text.problem}</option><option value="billing">{text.billing}</option><option value="other">{text.other}</option></select></label>
+        <label>{text.category}<select name="category"><option value="bug">{text.bug}</option><option value="pedagogy_error">{text.pedagogyError}</option><option value="feature_request">{text.featureRequest}</option><option value="ux">{text.ux}</option></select></label>
         <label>{text.message}<textarea name="message" minLength={15} maxLength={5000} rows={7} required placeholder={text.messagePlaceholder} /></label>
         <label className="honeypot" aria-hidden="true">{text.leaveBlank}<input name="honeypot" tabIndex={-1} autoComplete="off" /></label>
         <button className="primary">{text.submit}</button>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useLanguage, type Language } from "../../lib/language";
 
-type Doc = { id: string; title: string; document_type: string; language: string; content: string; version: number };
+type Doc = { id: string; title: string; document_type: string; language: string; content: string; version: number; parent_id?: string | null };
 type Suggestion = { id: string; finding: string; proposed_text: string };
 
 const copy: Record<Language, Record<string, string>> = {
@@ -25,6 +25,8 @@ const copy: Record<Language, Record<string, string>> = {
     acceptedVersion: "Accepter et enregistrer une version", reject: "Refuser", recordedDiffs: "Modifications enregistrées",
     original: "Original", editable: "Votre version modifiable", saveImproved: "Enregistrer la version améliorée",
     print: "Imprimer / PDF",
+    patchTitle: "Modifier un seul passage", patchItem: "Passage exact à modifier", patchInstruction: "Modification souhaitée",
+    patchTypeLabel: "Élément", patchAction: "Appliquer une modification ciblée", patchSaved: "Le passage a été modifié et enregistré dans une nouvelle version.",
   },
   ar: {
     intro: "أرشيف خاص ومعزول", title: "مكتبتي البيداغوجية",
@@ -43,6 +45,8 @@ const copy: Record<Language, Record<string, string>> = {
     acceptedVersion: "قبول وحفظ نسخة", reject: "رفض", recordedDiffs: "الفروقات المسجلة",
     original: "الأصل", editable: "نسختك القابلة للتعديل", saveImproved: "حفظ نسخة محسّنة",
     print: "طباعة / PDF",
+    patchTitle: "تعديل فقرة أو سؤال واحد", patchItem: "النص المحدد كما يظهر في النسخة", patchInstruction: "التعديل المطلوب",
+    patchTypeLabel: "نوع العنصر", patchAction: "تطبيق تعديل موضعي", patchSaved: "تم تعديل المقطع وحفظ نسخة جديدة.",
   },
   en: {
     intro: "Private archive", title: "My teaching library",
@@ -61,6 +65,8 @@ const copy: Record<Language, Record<string, string>> = {
     acceptedVersion: "Accept and save version", reject: "Reject", recordedDiffs: "Recorded changes",
     original: "Original", editable: "Your editable version", saveImproved: "Save improved version",
     print: "Print / PDF",
+    patchTitle: "Edit one passage", patchItem: "Exact text to change", patchInstruction: "Requested change",
+    patchTypeLabel: "Item type", patchAction: "Apply surgical edit", patchSaved: "The passage was revised and saved as a new version.",
   },
 };
 
@@ -77,6 +83,10 @@ export default function LibraryPage() {
   const [uploadLanguage, setUploadLanguage] = useState("fr");
   const [uploadLanguageManuallySelected, setUploadLanguageManuallySelected] = useState(false);
   const [unifiedDiff, setUnifiedDiff] = useState<string[]>([]);
+  const [patchSourceId, setPatchSourceId] = useState("");
+  const [patchText, setPatchText] = useState("");
+  const [patchInstruction, setPatchInstruction] = useState("");
+  const [patchType, setPatchType] = useState<"paragraph" | "question">("paragraph");
 
   async function load() {
     const response = await fetch(`${api}/api/library`, { credentials: "include" });
@@ -108,8 +118,10 @@ export default function LibraryPage() {
       setMessage(text.accepted);
       const versionNumber = result.version?.version;
       if (versionNumber) {
+        setPatchSourceId(result.version.id);
         const diffResponse = await fetch(`${api}/api/library/${selected.id}/diff?version=${versionNumber}`, { credentials: "include" });
         if (diffResponse.ok) setUnifiedDiff((await diffResponse.json()).diff);
+        if (result.version.content) setEdited(result.version.content);
       }
     }
     await load();
@@ -123,8 +135,36 @@ export default function LibraryPage() {
     });
     const result = await response.json();
     if (!response.ok) { setMessage(result.detail ?? text.saveFailed); return; }
+    setPatchSourceId(result.id);
     setMessage(text.saved.replace("{version}", String(result.version)));
     const diffResponse = await fetch(`${api}/api/library/${selected.id}/diff?version=${result.version}`, { credentials: "include" });
+    if (diffResponse.ok) setUnifiedDiff((await diffResponse.json()).diff);
+    await load();
+  }
+
+  async function patchOneItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !patchSourceId) return;
+    const key = crypto.randomUUID();
+    const response = await fetch(`${api}/api/agent/patch-item`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify({
+        document_id: patchSourceId,
+        item_type: patchType,
+        item_text: patchText,
+        instruction: patchInstruction,
+        language: selected.language,
+        idempotency_key: key,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) { setMessage(result.detail ?? text.reviewFailed); return; }
+    setEdited(result.content);
+    setPatchSourceId(result.document.id);
+    setMessage(text.patchSaved);
+    const diffResponse = await fetch(`${api}/api/library/${selected.id}/diff?version=${result.document.version}`, { credentials: "include" });
     if (diffResponse.ok) setUnifiedDiff((await diffResponse.json()).diff);
     await load();
   }
@@ -176,7 +216,7 @@ export default function LibraryPage() {
           <small className="muted">{text.uploadLimit}</small>
         </form>
         <button className="secondary-button full-width" onClick={buildStyle}>{text.styleProfile}</button>
-        <div className="document-list">{documents.map((document) => <button key={document.id} className={`document-item ${selected?.id === document.id ? "selected" : ""}`} onClick={() => { setSelected(document); setEdited(document.content); setSuggestions([]); setUnifiedDiff([]); }}><strong>{document.title}</strong><small>{document.document_type} · v{document.version}</small></button>)}</div>
+        <div className="document-list">{documents.map((document) => <button key={document.id} className={`document-item ${selected?.id === document.id ? "selected" : ""}`} onClick={() => { setSelected(document); setEdited(document.content); setPatchSourceId(document.id); setPatchText(""); setPatchInstruction(""); setSuggestions([]); setUnifiedDiff([]); }}><strong>{document.title}</strong><small>{document.document_type} · v{document.version}</small></button>)}</div>
       </aside>
       <section className="card editor-card">
         {!selected ? <div className="empty-output"><div className="empty-icon">▤</div><h2>{text.chooseDocument}</h2><p>{text.reviewNote}</p></div> : <>
@@ -185,6 +225,13 @@ export default function LibraryPage() {
           {suggestions.map((suggestion) => <article className="suggestion" key={suggestion.id}><strong>{suggestion.finding}</strong><p>{suggestion.proposed_text}</p><div className="suggestion-actions"><button className="primary" onClick={() => decide(suggestion, true)}>{text.acceptedVersion}</button><button className="secondary-button" onClick={() => decide(suggestion, false)}>{text.reject}</button></div></article>)}
           {unifiedDiff.length > 0 && <div className="unified-diff"><h3>{text.recordedDiffs}</h3><pre>{unifiedDiff.join("\n")}</pre></div>}
           <div className="diff-columns"><div><h3>{text.original}</h3><pre>{selected.content}</pre></div><div><h3>{text.editable}</h3><textarea value={edited} onChange={(event) => setEdited(event.target.value)} rows={22} /></div></div>
+          <form className="surgical-edit" onSubmit={patchOneItem}>
+            <h3>{text.patchTitle}</h3>
+            <label>{text.patchTypeLabel}<select value={patchType} onChange={(event) => setPatchType(event.target.value as "paragraph" | "question")}><option value="paragraph">{language === "ar" ? "فقرة" : language === "fr" ? "Paragraphe" : "Paragraph"}</option><option value="question">{language === "ar" ? "سؤال" : language === "fr" ? "Question" : "Question"}</option></select></label>
+            <label>{text.patchItem}<textarea value={patchText} onChange={(event) => setPatchText(event.target.value)} rows={3} required /></label>
+            <label>{text.patchInstruction}<textarea value={patchInstruction} onChange={(event) => setPatchInstruction(event.target.value)} rows={2} minLength={3} maxLength={1000} required /></label>
+            <button className="secondary-button" type="submit">{text.patchAction}</button>
+          </form>
           <div className="output-actions"><button className="primary" onClick={saveEdit}>{text.saveImproved}</button><button className="secondary-button" onClick={() => window.print()}>{text.print}</button></div>
         </>}
       </section>
